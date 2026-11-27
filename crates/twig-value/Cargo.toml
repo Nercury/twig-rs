@@ -32,6 +32,8 @@ serde = ["dep:serde"]
 indexmap.workspace = true
 foldhash.workspace = true
 memchr.workspace = true
+# The heap-allocated stack segments of deep recursions (`stack`).
+stacker.workspace = true
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 # The copy-on-write tables of arrays (an `Arc` without weak references: an unshared table is told by a load).
 triomphe = { version = "0.1.17", default-features = false, features = ["std"] }

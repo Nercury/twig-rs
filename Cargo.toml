@@ -104,6 +104,8 @@ regex = "1.13"
 indexmap = "2.14"
 foldhash = "0.2"
 memchr = "2.8"
+# Stack growth for the recursions whose depth templates and their data decide (twig_value::stack); MIT OR Apache-2.0.
+stacker = "0.1.25"
 cc = "1"
 libtest-mimic = "0.8"
 serde = { version = "1", features = ["derive"] }

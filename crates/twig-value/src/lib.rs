@@ -27,6 +27,7 @@
 //! | [`math`] | the C library math PHP exposes, bit-exact: `pow()` (glibc 2.41 FMA build), `floor`, `ceil`, `trunc`, `fmod`, `fma` |
 //! | [`builtins`] | the PHP builtin functions Twig calls (`format`, `string`, `array`) |
 //! | `serde` | (feature `serde`) Rust data into values through serde: `to_value`, `to_array` |
+//! | [`stack`] | stack growth for the recursions over nested values (and the engine's): no depth overflows the stack |
 //!
 //! Rust data converts into values with `From` ([`Value::from`], [`Array::from`]: scalars, strings, options,
 //! sequences and maps, see [`value`]), or through serde with the `serde` feature.
@@ -114,6 +115,7 @@ pub mod ops;
 pub mod param;
 #[cfg(feature = "serde")]
 pub mod serde;
+pub mod stack;
 pub mod string;
 pub mod types;
 pub mod value;

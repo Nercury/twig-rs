@@ -19,6 +19,9 @@ confidence-threshold = 0.93
 allow = [
     "Apache-1.0",
     "Apache-2.0",
+    # ar_archive_writer, a build dependency of psm (stacker's stack switching): it writes the static library of psm's
+    # assembly at build time and is not linked into programs.
+    "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BSL-1.0",
