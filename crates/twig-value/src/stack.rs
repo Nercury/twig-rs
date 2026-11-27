@@ -9,16 +9,24 @@
 //! it returns. A recursion is then bounded by memory instead of by the thread's stack, on any thread, whatever its
 //! stack size.
 //!
-//! The code between two checks must fit into the red zone: one level of the recursions above takes at most about
-//! 20 KiB in debug builds (a fifth of that in optimized builds), and code that needs more for a single step checks
-//! for its own red zone with [`ensure_stack`] (PCRE2 compiles a pattern with up to 384 KiB of stack). Host code
-//! called back from such a recursion (an object method, a filter of an extension) runs with at least about 200 KiB
-//! of stack.
+//! The code between two checks must fit into the red zone: it takes at most about 12 KiB in debug builds (a level of
+//! nested `for` tags in the parser; a quarter of that in optimized builds), and code that needs more for a single
+//! step checks for its own red zone with [`ensure_stack`] (PCRE2 compiles a pattern with up to 384 KiB of stack).
+//! Host code called back from such a recursion (an object method, a filter of an extension) runs with at least about
+//! 200 KiB of stack.
+//!
+//! A check compares the address of a local with the part of the thread's stack known to have room, which it keeps
+//! in a thread-local [`KnownStack`] and learns from `stacker` the first time. A thread-local is cheap to read only in
+//! the crate that defines it (other crates call an accessor), so a crate whose own recursions check the stack keeps
+//! a `KnownStack` of its own and checks with [`ensure_stack_in`]: the twig engine does. Every `KnownStack` that has
+//! checked is forgotten while a new segment runs, and restored when it returns.
 //!
 //! Where PHP stops such a recursion with an error of its own (its stack limit checks, `zend.max_allowed_stack_size`),
 //! the algorithm reproduces that error at the depth PHP reaches on the oracle; see `reference/deviations.md`.
 
 use std::cell::Cell;
+use std::sync::Mutex;
+use std::thread::LocalKey;
 
 /// The stack a level guarantees to the code that runs until the next check: [`ensure_sufficient_stack`] moves to a
 /// new segment when less is left.
@@ -31,30 +39,106 @@ pub const SEGMENT_SIZE: usize = 1024 * 1024;
 /// `stacker`'s own stack pointer, which depends on the caller).
 const SAME_STACK: usize = 16 * 1024;
 
-thread_local! {
-    /// What is known about the stack the thread runs on: the lowest address it may use (`stacker`'s limit, rounded
-    /// up by the distance between the probe and `stacker`'s stack pointer) and the highest probe seen on it.
-    /// `(0, 0)` until the first check, and on a new segment until the first check there.
-    static KNOWN: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+/// What a crate's checks know about the stack the thread runs on, kept in a thread-local of that crate:
+///
+/// ```
+/// use twig_value::stack::{KnownStack, RED_ZONE, ensure_stack_in};
+///
+/// thread_local! {
+///     static KNOWN: KnownStack = const { KnownStack::new() };
+/// }
+///
+/// fn depth(n: u32) -> u32 {
+///     if n == 0 { 0 } else { ensure_stack_in(&KNOWN, RED_ZONE, || depth(n - 1)) + 1 }
+/// }
+///
+/// assert_eq!(depth(100_000), 100_000);
+/// ```
+#[derive(Debug, Default)]
+pub struct KnownStack {
+    /// The lowest address the stack may use (`stacker`'s limit, rounded up by the distance between the probe and
+    /// `stacker`'s stack pointer) and the highest probe seen on it; `(0, 0)` while nothing is known.
+    range: Cell<(usize, usize)>,
+    /// Whether the key of this thread-local is in [`REGISTERED`] (checked on this thread).
+    registered: Cell<bool>,
 }
+
+impl KnownStack {
+    /// Nothing known yet.
+    pub const fn new() -> Self {
+        KnownStack {
+            range: Cell::new((0, 0)),
+            registered: Cell::new(false),
+        }
+    }
+}
+
+thread_local! {
+    /// The `KnownStack` of this crate's checks.
+    static KNOWN: KnownStack = const { KnownStack::new() };
+}
+
+/// The `KnownStack`s that have checked (one per crate): forgotten while a new segment runs.
+static REGISTERED: Mutex<Vec<&'static LocalKey<KnownStack>>> = Mutex::new(Vec::new());
 
 /// Runs `f` with at least [`RED_ZONE`] bytes of stack: in place when the current stack has that much left, else on
 /// a new segment of [`SEGMENT_SIZE`] bytes.
 #[inline(always)]
 pub fn ensure_sufficient_stack<R>(f: impl FnOnce() -> R) -> R {
-    ensure_stack(RED_ZONE, f)
+    ensure_stack_in(&KNOWN, RED_ZONE, f)
 }
 
 /// Runs `f` with at least `red_zone` bytes of stack: in place when the current stack has that much left, else on a
 /// new segment of [`SEGMENT_SIZE`] bytes (of `red_zone` and [`RED_ZONE`] together when that is more).
 #[inline(always)]
 pub fn ensure_stack<R>(red_zone: usize, f: impl FnOnce() -> R) -> R {
+    ensure_stack_in(&KNOWN, red_zone, f)
+}
+
+/// [`ensure_stack`] with the [`KnownStack`] of the calling crate.
+#[inline(always)]
+pub fn ensure_stack_in<R>(
+    known: &'static LocalKey<KnownStack>,
+    red_zone: usize,
+    f: impl FnOnce() -> R,
+) -> R {
     let probe = probe();
-    let (limit, top) = KNOWN.with(Cell::get);
+    let (limit, top) = known.with(|known| known.range.get());
     if probe <= top && probe >= limit.saturating_add(red_zone) {
         f()
     } else {
-        grow(red_zone, f)
+        grow(known, red_zone, probe, f)
+    }
+}
+
+/// Whether the current stack has at least [`RED_ZONE`] bytes left (no segment is allocated): for an algorithm that
+/// recurses while it is cheap and continues in a loop when the stack runs low.
+#[inline(always)]
+pub(crate) fn has_room() -> bool {
+    let probe = probe();
+    let (limit, top) = KNOWN.with(|known| known.range.get());
+    (probe <= top && probe >= limit.saturating_add(RED_ZONE)) || has_room_slow(probe)
+}
+
+#[cold]
+#[inline(never)]
+fn has_room_slow(probe: usize) -> bool {
+    register(&KNOWN);
+    match stacker::remaining_stack() {
+        Some(remaining) if remaining >= RED_ZONE => {
+            learn(&KNOWN, probe, remaining);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Forgets what every [`KnownStack`] knows on this thread, so that the next check learns the stack again: for code
+/// that switches stacks without these checks (its own coroutines, or `stacker` used directly) and then calls into
+/// code that checks.
+pub fn forget_known_stacks() {
+    for known in registered() {
+        known.with(|known| known.range.set((0, 0)));
     }
 }
 
@@ -65,31 +149,37 @@ fn probe() -> usize {
     (&raw const marker) as usize
 }
 
-/// The slow path of [`ensure_stack`]: asks `stacker` how much stack is left, remembers it, and runs `f` in place or
-/// on a new segment.
+fn registered() -> Vec<&'static LocalKey<KnownStack>> {
+    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The slow path of [`ensure_stack_in`] at the caller's `probe`: asks `stacker` how much stack is left, remembers it
+/// (up to the caller's probe, so that the next check from there is a fast one), and runs `f` in place or on a new
+/// segment.
 #[cold]
 #[inline(never)]
-fn grow<R>(red_zone: usize, f: impl FnOnce() -> R) -> R {
-    let probe = probe();
+fn grow<R>(
+    known: &'static LocalKey<KnownStack>,
+    red_zone: usize,
+    probe: usize,
+    f: impl FnOnce() -> R,
+) -> R {
+    register(known);
     match stacker::remaining_stack() {
         Some(remaining) if remaining >= red_zone => {
-            let estimate = probe.saturating_sub(remaining);
-            KNOWN.with(|known| {
-                let (limit, top) = known.get();
-                known.set(if top != 0 && limit.abs_diff(estimate) <= SAME_STACK {
-                    // the same stack, seen from another caller or from higher up
-                    (limit.max(estimate), top.max(probe))
-                } else {
-                    (estimate, probe)
-                });
-            });
+            learn(known, probe, remaining);
             f()
         }
         _ => {
-            let restore = Restore(KNOWN.with(Cell::get));
+            // every check learns the segment, and what they knew comes back with the thread's stack (also when the
+            // closure unwinds)
+            let restore = Restore(
+                registered()
+                    .into_iter()
+                    .map(|known| (known, known.with(|known| known.range.replace((0, 0)))))
+                    .collect(),
+            );
             stacker::grow(SEGMENT_SIZE.max(red_zone + RED_ZONE), move || {
-                // the segment is learnt by the first check that runs on it
-                KNOWN.with(|known| known.set((0, 0)));
                 let result = f();
                 drop(restore);
                 result
@@ -98,12 +188,41 @@ fn grow<R>(red_zone: usize, f: impl FnOnce() -> R) -> R {
     }
 }
 
-/// Puts back what was known about the stack a segment was allocated from, also when the closure unwinds.
-struct Restore((usize, usize));
+/// Adds `known` to the registered `KnownStack`s (once per thread).
+fn register(known: &'static LocalKey<KnownStack>) {
+    if !known.with(|known| known.registered.replace(true)) {
+        let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+        if !registered.iter().any(|k| std::ptr::eq(*k, known)) {
+            registered.push(known);
+        }
+    }
+}
+
+/// Remembers that the stack has `remaining` bytes left below the caller's `probe`. `stacker`'s stack pointer is below
+/// the probe, so the estimated limit is a little above the real one.
+fn learn(known: &'static LocalKey<KnownStack>, probe: usize, remaining: usize) {
+    let estimate = probe.saturating_sub(remaining);
+    known.with(|known| {
+        let (limit, top) = known.range.get();
+        known
+            .range
+            .set(if top != 0 && limit.abs_diff(estimate) <= SAME_STACK {
+                // the same stack, seen from another caller or from higher up
+                (limit.max(estimate), top.max(probe))
+            } else {
+                (estimate, probe)
+            });
+    });
+}
+
+/// Puts back what the checks knew about the stack a segment was allocated from.
+struct Restore(Vec<(&'static LocalKey<KnownStack>, (usize, usize))>);
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        KNOWN.with(|known| known.set(self.0));
+        for (known, range) in &self.0 {
+            known.with(|known| known.range.set(*range));
+        }
     }
 }
 
@@ -173,5 +292,39 @@ mod tests {
             .spawn(|| ensure_stack(SEGMENT_SIZE, || unchecked(150)))
             .unwrap();
         assert_eq!(handle.join().unwrap(), 150);
+    }
+
+    thread_local! {
+        static OTHER: KnownStack = const { KnownStack::new() };
+    }
+
+    /// A recursion that alternates between this crate's checks and another `KnownStack`.
+    fn alternating(n: usize) -> usize {
+        if n == 0 {
+            return 0;
+        }
+        let buf = std::hint::black_box([0u8; 4096]);
+        let below = if n.is_multiple_of(2) {
+            ensure_sufficient_stack(|| alternating(n - 1))
+        } else {
+            ensure_stack_in(&OTHER, RED_ZONE, || alternating(n - 1))
+        };
+        std::hint::black_box(&buf);
+        below + 1
+    }
+
+    #[test]
+    fn checks_with_their_own_known_stacks_share_the_segments() {
+        let handle = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                // the segments of one crate's checks are learnt and forgotten by the other's
+                let first = alternating(20_000);
+                let second = alternating(20_000);
+                forget_known_stacks();
+                (first, second, alternating(1_000))
+            })
+            .unwrap();
+        assert_eq!(handle.join().unwrap(), (20_000, 20_000, 1_000));
     }
 }

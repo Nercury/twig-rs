@@ -397,13 +397,21 @@ impl Clone for ObjectRef {
 impl Drop for ObjectRef {
     /// The last handle of an object frees it with stack to spare ([`stack`](crate::stack)): objects hold values
     /// that hold objects, nested as deep as a host builds them.
+    #[inline]
     fn drop(&mut self) {
         if let Some(cell) = self.0.take()
             && Arc::strong_count(&cell) == 1
         {
-            crate::stack::ensure_sufficient_stack(move || drop(cell));
+            free_object(cell);
         }
     }
+}
+
+/// Drops the last handle of an object, with [stack growth](crate::stack) (out of line: every drop of a value inlines
+/// the drop of a handle).
+#[inline(never)]
+fn free_object(cell: Arc<ObjectCell<dyn Object>>) {
+    crate::stack::ensure_sufficient_stack(move || drop(cell));
 }
 
 impl ObjectRef {

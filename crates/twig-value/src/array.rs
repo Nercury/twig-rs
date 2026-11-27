@@ -273,28 +273,35 @@ impl Clone for ArrayData {
 }
 
 impl Drop for ArrayData {
-    /// Frees the table without recursion: a nested table whose last owner this table is gets emptied in a loop, so
-    /// an array nested to any depth (a template builds one in a loop, `{% set a = [a] %}`) is dropped with
-    /// constant stack. PHP frees nested arrays recursively (`zend_array_destroy()`) and crashes somewhere past
-    /// 100,000 levels. Objects among the entries free what they hold through [`ObjectRef`](crate::ObjectRef)'s
-    /// drop, which grows the stack when it runs low.
+    /// Frees the table: its entries drop in place, which frees the nested tables it owns recursively, while the
+    /// stack has [room](crate::stack::RED_ZONE); below that, the nested tables it owns are emptied in a loop, so an
+    /// array nested to any depth (a template builds one in a loop, `{% set a = [a] %}`) is dropped within the red zone.
+    /// PHP frees nested arrays recursively (`zend_array_destroy()`) and crashes somewhere past 100,000 levels.
+    /// Objects among the entries free what they hold through [`ObjectRef`](crate::ObjectRef)'s drop, which grows the
+    /// stack when it runs low.
     fn drop(&mut self) {
+        if crate::stack::has_room() {
+            return;
+        }
         let mut pending: Vec<Arc<ArrayData>> = Vec::new();
-        drain_entries(&mut self.entries, &mut pending);
+        take_owned_tables(&mut self.entries, &mut pending);
         while let Some(mut table) = pending.pop() {
             if let Some(data) = Arc::get_mut(&mut table) {
-                drain_entries(&mut data.entries, &mut pending);
+                take_owned_tables(&mut data.entries, &mut pending);
             }
+            // the table drops here, without a nested table of its own left
         }
+        // the remaining entries drop in place
     }
 }
 
-/// Drops `entries`, except the non-empty tables of nested arrays whose last owner they are, which go to `pending`.
-fn drain_entries(entries: &mut Vec<Option<(ArrayKey, Value)>>, pending: &mut Vec<Arc<ArrayData>>) {
-    for entry in entries.drain(..) {
-        if let Some((_, Value::Array(Array(table)))) = entry
-            && table.is_unique()
-            && !table.entries.is_empty()
+/// Moves the non-empty tables of nested arrays whose last owner `entries` are to `pending` (their entries become
+/// `None`); every other entry stays where it is.
+#[inline]
+fn take_owned_tables(entries: &mut [Option<(ArrayKey, Value)>], pending: &mut Vec<Arc<ArrayData>>) {
+    for entry in entries {
+        if matches!(entry, Some((_, Value::Array(Array(table)))) if table.is_unique() && !table.entries.is_empty())
+            && let Some((_, Value::Array(Array(table)))) = entry.take()
         {
             pending.push(table);
         }
