@@ -250,7 +250,7 @@ impl From<&ConstantValue> for AttrValue {
                         };
                         (
                             key,
-                            twig_value::stack::ensure_sufficient_stack(|| AttrValue::from(v)),
+                            crate::stack::ensure_sufficient_stack(|| AttrValue::from(v)),
                         )
                     })
                     .collect(),

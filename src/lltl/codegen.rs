@@ -794,7 +794,7 @@ impl Codegen {
         let mut embedded = Vec::new();
         for template in module.embedded_templates() {
             // embedded templates nest as deep as templates nest `embed` tags
-            embedded.push(twig_value::stack::ensure_sufficient_stack(|| {
+            embedded.push(crate::stack::ensure_sufficient_stack(|| {
                 self.module(template)
             })?);
         }
@@ -932,7 +932,7 @@ impl Codegen {
     /// minus is `mul_function(-1, value)`, a unary plus `add_function(0, value)`, an array literal adds its
     /// elements in order, each key before its value. The parts PHP folded while compiling are constants.
     fn constant_expression(&mut self, expr: &Expr) -> Result<()> {
-        twig_value::stack::ensure_sufficient_stack(|| self.constant_expression_in_place(expr))
+        crate::stack::ensure_sufficient_stack(|| self.constant_expression_in_place(expr))
     }
 
     fn constant_expression_in_place(&mut self, expr: &Expr) -> Result<()> {
@@ -993,7 +993,7 @@ impl Codegen {
 
     pub(super) fn statement(&mut self, node: &Node) -> Result<()> {
         // bodies nest as deep as templates write them
-        twig_value::stack::ensure_sufficient_stack(|| self.statement_in_place(node))
+        crate::stack::ensure_sufficient_stack(|| self.statement_in_place(node))
     }
 
     fn statement_in_place(&mut self, node: &Node) -> Result<()> {
@@ -1414,7 +1414,7 @@ impl Codegen {
 
     /// A node that compiles to a value (an expression, a `CaptureNode`, or a `Nodes` container holding one).
     fn statement_value(&mut self, node: &Node) -> Result<()> {
-        twig_value::stack::ensure_sufficient_stack(|| self.statement_value_in_place(node))
+        crate::stack::ensure_sufficient_stack(|| self.statement_value_in_place(node))
     }
 
     fn statement_value_in_place(&mut self, node: &Node) -> Result<()> {
@@ -1481,7 +1481,7 @@ impl Codegen {
     /// literal's folding.
     pub(super) fn expr(&mut self, expr: &Expr) -> Result<()> {
         // expressions nest as deep as templates write them
-        twig_value::stack::ensure_sufficient_stack(|| self.expr_in_place(expr))
+        crate::stack::ensure_sufficient_stack(|| self.expr_in_place(expr))
     }
 
     fn expr_in_place(&mut self, expr: &Expr) -> Result<()> {
@@ -2430,7 +2430,7 @@ impl Codegen {
     /// put around the original (`CheckToStringNode`, the escaper's escape filter) is skipped: its node is the shared
     /// object.
     fn alias_tree(&mut self, copy: &Expr, original: &Expr) {
-        twig_value::stack::ensure_sufficient_stack(|| self.alias_tree_in_place(copy, original));
+        crate::stack::ensure_sufficient_stack(|| self.alias_tree_in_place(copy, original));
     }
 
     fn alias_tree_in_place(&mut self, copy: &Expr, original: &Expr) {
@@ -3103,7 +3103,7 @@ pub(crate) fn const_value(value: &ConstantValue) -> Value {
                 };
                 array.insert(
                     key,
-                    twig_value::stack::ensure_sufficient_stack(|| const_value(value)),
+                    crate::stack::ensure_sufficient_stack(|| const_value(value)),
                 );
             }
             Value::Array(array)

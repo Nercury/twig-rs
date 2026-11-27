@@ -34,7 +34,7 @@ impl Clone for Node {
     /// A deep clone, each level with [stack growth](twig_value::stack): bodies nest as deep as templates write them.
     fn clone(&self) -> Self {
         Node {
-            kind: twig_value::stack::ensure_sufficient_stack(|| self.kind.clone()),
+            kind: crate::stack::ensure_sufficient_stack(|| self.kind.clone()),
             line: self.line,
             tag: self.tag.clone(),
             documentation: self.documentation.clone(),
@@ -44,7 +44,7 @@ impl Clone for Node {
 
 impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
-        twig_value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
+        crate::stack::ensure_sufficient_stack(|| self.kind == other.kind)
             && self.line == other.line
             && self.tag == other.tag
             && self.documentation == other.documentation
@@ -67,7 +67,7 @@ impl Drop for Node {
                 | NodeKind::CheckSecurityCall
         ) {
             let kind = std::mem::replace(&mut self.kind, NodeKind::Empty);
-            twig_value::stack::ensure_sufficient_stack(move || drop(kind));
+            crate::stack::ensure_sufficient_stack(move || drop(kind));
         }
     }
 }

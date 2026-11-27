@@ -189,7 +189,7 @@ fn check_constant_expression(expr: &Expr) -> bool {
         && expr.children().into_iter().all(|(_, child)| match child {
             // default values nest as deep as templates write them
             NodeRef::Expr(child) => {
-                twig_value::stack::ensure_sufficient_stack(|| check_constant_expression(child))
+                crate::stack::ensure_sufficient_stack(|| check_constant_expression(child))
             }
             NodeRef::Node(_) | NodeRef::Arguments(_) => false,
         })

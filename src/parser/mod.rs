@@ -428,9 +428,8 @@ impl<'a> Parser<'a> {
     /// suggestions) and `Unexpected "%s" tag (expecting closing tag for the "%s" tag defined near line %s).`.
     pub fn subparse(&mut self, test: Option<&EndTagTest<'_>>, drop_needle: bool) -> Result<Node> {
         self.enter_nesting()?;
-        let result = twig_value::stack::ensure_sufficient_stack(|| {
-            self.subparse_unguarded(test, drop_needle)
-        });
+        let result =
+            crate::stack::ensure_sufficient_stack(|| self.subparse_unguarded(test, drop_needle));
         self.nesting -= 1;
         result
     }
@@ -928,9 +927,8 @@ impl<'a> Parser<'a> {
     pub fn parse_expression(&mut self, precedence: i64) -> Result<Expr> {
         self.enter_nesting()?;
         let outer = std::mem::take(&mut self.subtree);
-        let result = twig_value::stack::ensure_sufficient_stack(|| {
-            self.parse_expression_unguarded(precedence)
-        });
+        let result =
+            crate::stack::ensure_sufficient_stack(|| self.parse_expression_unguarded(precedence));
         // the enclosing expression's children so far: this one (`subtree` is its height) and those before it
         self.subtree = self.subtree.max(outer);
         self.nesting -= 1;

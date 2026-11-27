@@ -349,7 +349,7 @@ fn without_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>) {
     };
     for embedded in &mut program.embedded {
         // embedded programs nest as deep as templates nest `embed` tags
-        twig_value::stack::ensure_sufficient_stack(|| without_code(embedded, loader));
+        crate::stack::ensure_sufficient_stack(|| without_code(embedded, loader));
     }
 }
 
@@ -1224,9 +1224,8 @@ impl Environment {
             self.try_escaper_runtime()?;
         }
         // traits load templates whose constructors load their traits
-        let traits = twig_value::stack::ensure_sufficient_stack(|| {
-            self.resolve_traits(&program, &family, &key)
-        })?;
+        let traits =
+            crate::stack::ensure_sufficient_stack(|| self.resolve_traits(&program, &family, &key))?;
         Ok(Arc::new(Template::new(
             program,
             family,

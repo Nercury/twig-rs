@@ -202,7 +202,7 @@ pub fn traverse(
     visit: &mut dyn Visit,
     cx: &mut VisitContext<'_>,
 ) -> Result<VisitResult> {
-    twig_value::stack::ensure_sufficient_stack(|| {
+    crate::stack::ensure_sufficient_stack(|| {
         visit.enter(reborrow(&mut node), cx)?;
         traverse_children(reborrow(&mut node), visit, cx)?;
         visit.leave(node, cx)

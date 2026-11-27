@@ -348,7 +348,7 @@ fn is_empty_output_node(node: NodeRef<'_>) -> bool {
             return false;
         }
     }
-    node.children().into_iter().all(|(_, child)| {
-        twig_value::stack::ensure_sufficient_stack(|| is_empty_output_node(child))
-    })
+    node.children()
+        .into_iter()
+        .all(|(_, child)| crate::stack::ensure_sufficient_stack(|| is_empty_output_node(child)))
 }

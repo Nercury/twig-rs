@@ -675,7 +675,7 @@ fn normalize_name(name: &[u8]) -> Vec<u8> {
 /// Twig: `SandboxNodeVisitor::wrapNode()` (core expressions are never generators).
 fn wrap_node(slot: &mut Expr) {
     // arrays and conditional operands nest as deep as templates write them
-    twig_value::stack::ensure_sufficient_stack(|| wrap_node_in_place(slot));
+    crate::stack::ensure_sufficient_stack(|| wrap_node_in_place(slot));
 }
 
 fn wrap_node_in_place(slot: &mut Expr) {
@@ -844,7 +844,7 @@ fn clone_roots_of(expr: &Expr, roots: &mut Vec<*const Expr>) {
 /// The left operand object of a `??` under the wrappers added to the `left` slot since parsing (`CheckToStringNode`s
 /// and the escaper's filter).
 fn shared_left_operand(slot: &mut Expr) -> Option<&mut Expr> {
-    twig_value::stack::ensure_sufficient_stack(move || shared_left_operand_in_place(slot))
+    crate::stack::ensure_sufficient_stack(move || shared_left_operand_in_place(slot))
 }
 
 fn shared_left_operand_in_place(slot: &mut Expr) -> Option<&mut Expr> {
@@ -863,7 +863,7 @@ fn shared_left_operand_in_place(slot: &mut Expr) -> Option<&mut Expr> {
 /// The inner filter node of a `DefaultFilter` (`$default`: the same filter, as its `node` or as the `left` of the
 /// ternary of the rewrite), under the wrappers added since parsing.
 fn inner_default_filter<'e>(slot: &'e mut Expr, filter: &TwigFilter) -> Option<&'e mut FilterExpr> {
-    twig_value::stack::ensure_sufficient_stack(move || inner_default_filter_in_place(slot, filter))
+    crate::stack::ensure_sufficient_stack(move || inner_default_filter_in_place(slot, filter))
 }
 
 fn inner_default_filter_in_place<'e>(
@@ -921,7 +921,7 @@ fn spread_check_counts(node: NodeRef<'_>, out: &mut Vec<usize>) {
         out.push(count);
     }
     for (_, child) in node.children() {
-        twig_value::stack::ensure_sufficient_stack(|| spread_check_counts(child, out));
+        crate::stack::ensure_sufficient_stack(|| spread_check_counts(child, out));
     }
 }
 
@@ -948,6 +948,6 @@ fn set_spread_check_counts(mut node: NodeMut<'_>, counts: &mut impl Iterator<Ite
         unary.node = operand;
     }
     for (_, child) in node.children_mut() {
-        twig_value::stack::ensure_sufficient_stack(|| set_spread_check_counts(child, counts));
+        crate::stack::ensure_sufficient_stack(|| set_spread_check_counts(child, counts));
     }
 }

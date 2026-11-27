@@ -1138,6 +1138,7 @@ pub mod loader;
 pub mod parser;
 pub mod runtime;
 pub mod source;
+mod stack;
 pub mod token_parser;
 pub mod visitor;
 pub mod vm;
