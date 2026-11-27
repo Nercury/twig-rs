@@ -112,21 +112,29 @@ pub fn ensure_stack_in<R>(
 }
 
 /// Whether the current stack has at least [`RED_ZONE`] bytes left (no segment is allocated): for an algorithm that
-/// recurses while it is cheap and continues in a loop when the stack runs low.
+/// recurses while that is cheap and takes another way when the stack runs low.
 #[inline(always)]
 pub(crate) fn has_room() -> bool {
+    has_room_in(&KNOWN, RED_ZONE)
+}
+
+/// Whether the current stack has at least `red_zone` bytes left, with the [`KnownStack`] of the calling crate (no
+/// segment is allocated).
+#[inline(always)]
+pub fn has_room_in(known: &'static LocalKey<KnownStack>, red_zone: usize) -> bool {
     let probe = probe();
-    let (limit, top) = KNOWN.with(|known| known.range.get());
-    (probe <= top && probe >= limit.saturating_add(RED_ZONE)) || has_room_slow(probe)
+    let (limit, top) = known.with(|known| known.range.get());
+    (probe <= top && probe >= limit.saturating_add(red_zone))
+        || has_room_slow(known, red_zone, probe)
 }
 
 #[cold]
 #[inline(never)]
-fn has_room_slow(probe: usize) -> bool {
-    register(&KNOWN);
+fn has_room_slow(known: &'static LocalKey<KnownStack>, red_zone: usize, probe: usize) -> bool {
+    register(known);
     match stacker::remaining_stack() {
-        Some(remaining) if remaining >= RED_ZONE => {
-            learn(&KNOWN, probe, remaining);
+        Some(remaining) if remaining >= red_zone => {
+            learn(known, probe, remaining);
             true
         }
         _ => false,

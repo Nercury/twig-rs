@@ -84,11 +84,11 @@ impl fmt::Debug for Expr {
 }
 
 impl Drop for Expr {
-    /// Drops the children with [stack growth](twig_value::stack): trees nest as deep as templates write them (the
-    /// parser builds left-deep chains of operators, filters and attributes in a loop), and visitors and extensions
-    /// build trees too.
+    /// Drops the children in place while the stack has room, else on a new stack segment
+    /// ([stack growth](twig_value::stack)): trees nest as deep as templates write them (the parser builds left-deep
+    /// chains of operators, filters and attributes in a loop), and visitors and extensions build trees too.
     fn drop(&mut self) {
-        if !self.kind.is_leaf() {
+        if !self.kind.is_leaf() && !crate::stack::has_room() {
             let kind = std::mem::replace(&mut self.kind, ExprKind::Empty);
             crate::stack::ensure_sufficient_stack(move || drop(kind));
         }

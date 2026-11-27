@@ -52,9 +52,9 @@ impl PartialEq for Node {
 }
 
 impl Drop for Node {
-    /// Drops the children with [stack growth](twig_value::stack) (see `Expr`'s drop).
+    /// Drops the children in place while the stack has room, else on a new stack segment (see `Expr`'s drop).
     fn drop(&mut self) {
-        if !matches!(
+        let leaf = matches!(
             self.kind,
             NodeKind::Empty
                 | NodeKind::Text(_)
@@ -65,7 +65,8 @@ impl Drop for Node {
                 | NodeKind::Flush
                 | NodeKind::Type(_)
                 | NodeKind::CheckSecurityCall
-        ) {
+        );
+        if !leaf && !crate::stack::has_room() {
             let kind = std::mem::replace(&mut self.kind, NodeKind::Empty);
             crate::stack::ensure_sufficient_stack(move || drop(kind));
         }
