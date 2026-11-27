@@ -32,8 +32,8 @@ not the segments.
 | code generator: filter chain | 1,246 | 1,182 | 3,408 | 3,680 |
 | code generator: attribute chain | 638 | 558 | 3,165 | 3,436 |
 | code generator: nested `if` or `for` | 560 | 576 | 3,088 to 3,456 | 3,360 to 3,728 |
-| drop of the tree: a level of an expression | 143 | 304 | 304 | 864 |
-| drop of the tree: a nested `if` or `for` | 336 | 640 to 704 | 832 | 2,208 |
+| drop of the tree: a level of an expression | 143 | 208 | 304 | 304 |
+| drop of the tree: a nested `if` or `for` | 336 | 416 | 832 | 832 |
 | macro calling itself (`_self.r(n - 1)`) | 2,128 | 2,192 | 5,040 | 5,472 |
 | macro through `map` and an arrow function (two units) | 7,520 | 7,728 | 19,840 | 20,704 |
 | `include` of itself | 1,760 | 1,824 | 4,144 | 4,576 |
@@ -57,12 +57,13 @@ nested a few thousand levels deep (dropping took 111 bytes per level: about 9,00
 parser's limit of 128 nested levels stopped nested tags in release builds, but debug builds overflowed at about 100
 nested `if` tags.
 
-After, a level costs about the same (the checks add a frame: up to 10% for the VM, twice as much for the drop of the
-tree), but each level runs through `twig_value::stack::ensure_sufficient_stack`: when less than 256 KiB of the
+After, a level costs about the same (the checks add a frame: up to 10% for the VM, more for the drop of the tree in
+release builds), but each level runs through `twig_value::stack::ensure_sufficient_stack`: when less than 256 KiB of the
 current stack is left, the level moves to a new segment of 1 MiB allocated on the heap, so the depth is bounded by
-memory and by the limits below, not by the thread. Nested arrays are freed recursively while 256 KiB of stack are
-left and in a loop below that (no more stack at all), and the comparison of nested arrays goes from one level to the
-next without `zend_compare()`'s large frame.
+memory and by the limits below, not by the thread. Syntax trees are freed in place while 256 KiB of stack are left
+and the rest of a subtree on a segment below that; nested arrays are freed recursively while 256 KiB are left and in
+a loop below that (no more stack at all); the comparison of nested arrays goes from one level to the next without
+`zend_compare()`'s large frame.
 
 The largest step between two checks is a level of nested `for` tags in the parser (12 KiB in debug builds) and a unit
 of the VM (about 10 KiB); PCRE2's compiler, the deepest single step (up to 384 KiB for 250 nested groups), checks for
@@ -77,8 +78,45 @@ build, pinned to a Zen 5 core): the address of a local against the range of the 
 check keeps in a thread-local of its own crate. The first version read twig-value's thread-local from the engine,
 which on Windows is a call (5 ns per check), and remembered the stack only up to the probe of its slow path, below
 the caller's, so that a check repeated at the same depth (siblings in the visitors, every unit of a loop of macro
-calls) took the slow path every time: compiling became 2-3% slower and a macro call 4% slower, which the A/B runs
-below no longer show.
+calls) took the slow path every time (in the A/B runs of that version, compiling was 2-3% slower and a macro call 4%
+slower).
+
+## Speed
+
+`cargo bench` (`compile/*` and `render/*`, release builds), the base commit (37c786a) against the final code: each
+binary in a process of its own pinned to one core, the binaries interleaved in a rotating order, 6 rounds per run (1 s
+of warm-up, 3 s of measurement each), four compile runs and three render runs. Each run includes a second copy of the
+base binary, which shows what the load of other processes and the placement of a binary in memory do to the same
+code, and most runs a second copy of the final binary. The ratio is that of criterion's median to the base binary's in
+the same round, and the table gives the median of the ratios over all rounds (42 rounds of the final code for
+compile, 30 for render; 24 and 18 of the copy of base). Two variants of the final code were measured the same way: the
+checks compiled out (`ensure_stack_in()` calling `f`, `has_room_in()` returning `true`; two compile runs, one render
+run), and fewer checks (the traverser once for all the children of a node, the leaves of the code generator and of
+the PHP model not at all; one compile run):
+
+| benchmark | final | copy of base | checks compiled out | fewer checks |
+|---|---:|---:|---:|---:|
+| compile/dates | 1.033 | 1.011 | 1.023 | 1.042 |
+| compile/escaping | 1.011 | 0.987 | 0.997 | 1.010 |
+| compile/filters | 1.026 | 0.993 | 1.010 | 1.022 |
+| compile/inheritance | 1.014 | 0.986 | 1.000 | 1.018 |
+| compile/loops | 1.031 | 0.997 | 1.013 | 1.023 |
+| compile/macros | 1.030 | 0.998 | 1.011 | 1.019 |
+| render/dates | 0.999 | 0.997 | 0.980 | |
+| render/escaping | 0.980 | 0.975 | 0.978 | |
+| render/filters | 1.017 | 1.004 | 1.021 | |
+| render/inheritance | 1.012 | 1.004 | 1.000 | |
+| render/loops | 1.006 | 0.996 | 1.019 | |
+| render/macros | 1.002 | 0.997 | 0.980 | |
+
+Over all rounds, the copy of base differs from base by up to 1.4% (within a run by up to 3%). Rendering shows no
+measurable cost: the final code is within 1.3% of the copy of base, and the build without checks is not consistently
+faster (from 2% faster to 1.6% slower than the final code in the same run; a render runs few checks: one per unit the
+VM runs and one per array freed). Compiling is measurably slower: 1-3.5% slower than base, 2-3.5% slower than the copy
+of base. Compiling a scenario's templates runs 450 to 2,200 checks, about 13 per microsecond; the build without checks
+gets back about half of the difference. The rest is not attributed: the code around the checks (the wrappers, the
+drops, the nesting count of the parser) or its layout. Fewer checks gave nothing measurable: what they save is below
+what these runs resolve.
 
 ## PHP at the same depths
 

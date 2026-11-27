@@ -142,21 +142,26 @@ limits):
   a segment runs and restored after it. The code between two checks takes at most about 12 KiB in debug
   builds (a level of nested `for` tags in the parser); PCRE2's compiler (up to 384 KiB) checks for 512 KiB in
   `twig-pcre`.
-- Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors'
-  own recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator
-  (`expr()`, `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
-  `operand_kind()`, ...), the drop, clone, comparison and dump of `Expr` and `Node` (which cannot be destructured any
-  more: `into_kind()` takes them apart), the drop of `Program` (embedded programs), every unit the VM runs
-  (`run_unit()`: bodies, parents, blocks, macros, includes, embeds, arrow functions, host callables calling back), the
-  walks up the parents (`VmState::up_to_parent()`), nested block chains, trait loading; in twig-value the comparisons,
-  `var_dump`/`var_export`/`print_r`, `http_build_query`, serde, `Debug`, the drop of the last handle of an object, and
-  `IteratorAggregate` chains. Nested arrays are freed recursively while 256 KiB of stack are left and in a loop below
-  (`ArrayData`'s drop); `json_encode` and `count(..., COUNT_RECURSIVE)` use explicit stacks.
+- Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
+  recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator (`expr()`,
+  `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
+  `operand_kind()`, ...), the clone, comparison and dump of `Expr` and `Node` and their drop (in place while 256 KiB are
+  left, else the subtree moves to a segment; they cannot be destructured any more: `into_kind()` takes them apart), the
+  drop of `Program` (embedded programs), every unit the VM runs (`run_unit()`: bodies, parents, blocks, macros,
+  includes, embeds, arrow functions, host callables calling back), the walks up the parents (`VmState::up_to_parent()`),
+  nested block chains, trait loading; in twig-value the comparisons, `var_dump`/`var_export`/`print_r`,
+  `http_build_query`, serde, `Debug`, the drop of the last handle of an object, and `IteratorAggregate` chains. Nested
+  arrays are freed recursively while 256 KiB of stack are left and in a loop below (`ArrayData`'s drop); `json_encode`
+  and `count(..., COUNT_RECURSIVE)` use explicit stacks.
 - Limits: the parser's nesting limit (`DEFAULT_MAX_NESTING_LEVEL`, 10,000: recursion levels plus the levels of the
   trees it builds in loops) bounds the trees the passes after it walk; `max_depth` bounds the units the VM nests and,
   separately, the walks up the parents; the value algorithms reproduce PHP's stack-limit errors at the oracle's depths
   (`MAX_COMPARE_DEPTH`, `MAX_IDENTICAL_DEPTH`, `MAX_ENCODE_NESTING`, `MAX_QUERY_DEPTH`, `MAX_VAR_DUMP_DEPTH`).
 - `tests/stack.rs` renders deep templates, recursion, values and host data on threads of 1 MiB.
+- Cost (`research/stack.md`, "Speed"): rendering shows none; compiling is 2-3% slower, about half of it the checks
+  (some 13 per microsecond of compiling). Open: a cheaper check for the compiler's passes, e.g. the stack range kept
+  in the parser, the traverser and the code generator (refreshed when a segment starts and restored after) instead of
+  a thread-local; checking less often did not help measurably.
 
 ## Runtime (`src/runtime`)
 

@@ -75,7 +75,8 @@ bug.
   their stack onto heap-allocated segments when it runs low (`twig_value::stack`, on the `stacker` crate, a new
   dependency of twig-value and twig-pcre); nested arrays are freed in a loop when the stack runs low; PCRE2 compiles
   patterns on a segment when less than 512 KiB is left. `tests/stack.rs` runs deep cases on 1 MiB threads;
-  `research/stack.md` has the stack each recursion takes per level.
+  `research/stack.md` has the stack each recursion takes per level and the cost of the checks (none measurable when
+  rendering, compiling 2-3% slower).
 
 ### Changed
 
