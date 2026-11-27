@@ -188,7 +188,8 @@ impl<'a> NodeTraverser<'a> {
 }
 
 /// Traverses `node` depth first with one pass: `enter`, the children (those the node has after `enter`) in order,
-/// `leave`. Children for which `leave` returns [`VisitResult::Remove`] are removed from their container.
+/// `leave`. Children for which `leave` returns [`VisitResult::Remove`] are removed from their container. Each node
+/// is visited with [stack growth](twig_value::stack), so trees of any depth are traversed.
 ///
 /// Port of `NodeTraverser::traverseForVisitor()` (TWIG/src/NodeTraverser.php).
 ///
@@ -201,9 +202,11 @@ pub fn traverse(
     visit: &mut dyn Visit,
     cx: &mut VisitContext<'_>,
 ) -> Result<VisitResult> {
-    visit.enter(reborrow(&mut node), cx)?;
-    traverse_children(reborrow(&mut node), visit, cx)?;
-    visit.leave(node, cx)
+    twig_value::stack::ensure_sufficient_stack(|| {
+        visit.enter(reborrow(&mut node), cx)?;
+        traverse_children(reborrow(&mut node), visit, cx)?;
+        visit.leave(node, cx)
+    })
 }
 
 fn reborrow<'b>(node: &'b mut NodeMut<'_>) -> NodeMut<'b> {

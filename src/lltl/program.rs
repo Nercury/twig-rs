@@ -228,7 +228,7 @@ pub struct SecurityLists {
 /// plus one class per embedded template; a [`Program`] holds the units for these methods, the constant pool, the
 /// callables the code calls, and the compile-time facts the runtime needs (blocks, macros, parent, traits, whether the
 /// template can be used as a trait). Programs are immutable and shared between renders and threads.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Program {
     pub(crate) file: FileId,
     pub(crate) source: Source,
@@ -255,6 +255,47 @@ pub struct Program {
     /// The runtime cache of `ZEND_RECV_INIT`: the macro defaults evaluated at runtime that are kept for later
     /// calls (PHP keeps them per compiled closure; twig-rs per compiled program).
     pub(crate) recv_cache: Vec<OnceLock<Value>>,
+}
+
+impl fmt::Debug for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // embedded programs nest as deep as templates nest `embed` tags
+        twig_value::stack::ensure_sufficient_stack(|| {
+            f.debug_struct("Program")
+                .field("file", &self.file)
+                .field("source", &self.source)
+                .field("index", &self.index)
+                .field("constants", &self.constants)
+                .field("keys", &self.keys)
+                .field("callables", &self.callables)
+                .field("runtimes", &self.runtimes)
+                .field("units", &self.units)
+                .field("body", &self.body)
+                .field("blocks", &self.blocks)
+                .field("macros", &self.macros)
+                .field("parent", &self.parent)
+                .field("traits", &self.traits)
+                .field("embedded", &self.embedded)
+                .field("traitable", &self.traitable)
+                .field("strategy", &self.strategy)
+                .field("escaper", &self.escaper)
+                .field("security", &self.security)
+                .field("debug", &self.debug)
+                .field("recv_cache", &self.recv_cache)
+                .finish()
+        })
+    }
+}
+
+impl Drop for Program {
+    /// Drops the embedded programs with [stack growth](twig_value::stack): they nest as deep as templates nest
+    /// `embed` tags.
+    fn drop(&mut self) {
+        if !self.embedded.is_empty() {
+            let embedded = std::mem::take(&mut self.embedded);
+            twig_value::stack::ensure_sufficient_stack(move || drop(embedded));
+        }
+    }
 }
 
 impl Program {
@@ -363,7 +404,7 @@ impl Program {
             if program.index == Some(index) {
                 Some(program)
             } else {
-                program.embedded_template(index)
+                twig_value::stack::ensure_sufficient_stack(|| program.embedded_template(index))
             }
         })
     }
@@ -421,7 +462,7 @@ impl Program {
             }
         }
         for program in &self.embedded {
-            program.write_disassembly(out)?;
+            twig_value::stack::ensure_sufficient_stack(|| program.write_disassembly(out))?;
         }
         Ok(())
     }

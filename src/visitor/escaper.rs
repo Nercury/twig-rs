@@ -230,7 +230,9 @@ impl EscaperPass<'_> {
         };
         for operand in [left, right] {
             if is_operator_escape_expr(operand) {
-                self.escape_conditional(operand, strategy)?;
+                twig_value::stack::ensure_sufficient_stack(|| {
+                    self.escape_conditional(operand, strategy)
+                })?;
             } else {
                 self.escape_expression(operand, strategy)?;
             }

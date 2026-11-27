@@ -348,7 +348,8 @@ fn without_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>) {
         Source::with_path_resolver(Vec::new(), name, path)
     };
     for embedded in &mut program.embedded {
-        without_code(embedded, loader);
+        // embedded programs nest as deep as templates nest `embed` tags
+        twig_value::stack::ensure_sufficient_stack(|| without_code(embedded, loader));
     }
 }
 

@@ -130,6 +130,10 @@ impl PhpModel {
     /// PHPSRC/Zend/zend_compile.c), so it keeps the line of a chosen parsed value; `RawFilter` and `DefaultFilter`
     /// compile as their node.
     pub(crate) fn keeps_parsed_line(&self, expr: &Expr) -> bool {
+        twig_value::stack::ensure_sufficient_stack(|| self.keeps_parsed_line_in_place(expr))
+    }
+
+    fn keeps_parsed_line_in_place(&self, expr: &Expr) -> bool {
         if is_parsed_value(expr) {
             return true;
         }
@@ -152,6 +156,11 @@ impl PhpModel {
     }
 
     fn fold(&self, expr: &Expr, mode: Mode) -> Option<Value> {
+        // operands nest as deep as templates write them
+        twig_value::stack::ensure_sufficient_stack(|| self.fold_in_place(expr, mode))
+    }
+
+    fn fold_in_place(&self, expr: &Expr, mode: Mode) -> Option<Value> {
         match &expr.kind {
             ExprKind::Constant(constant) => Some(if constant.defined_test {
                 Value::Bool(true)
@@ -464,6 +473,10 @@ impl PhpModel {
     /// on `ZEND_AST_CONDITIONAL`), so the operand is what that branch compiles to; elsewhere `zend_compile_conditional()`
     /// does not fold, and a conditional is a temporary (`JMPZ` + `QM_ASSIGN`).
     pub(crate) fn operand_kind(&self, expr: &Expr, folding: bool) -> OperandKind {
+        twig_value::stack::ensure_sufficient_stack(|| self.operand_kind_in_place(expr, folding))
+    }
+
+    fn operand_kind_in_place(&self, expr: &Expr, folding: bool) -> OperandKind {
         if self.const_operand(expr, folding).is_some() {
             return OperandKind::Const;
         }
@@ -588,6 +601,10 @@ impl PhpModel {
     /// of `&&` and `||` are evaluated before the left one decides; a conditional whose test folds is replaced by the
     /// branch it chooses before the other branch is evaluated.
     fn eval_fatal(&self, expr: &Expr) -> Option<CompileFatal> {
+        twig_value::stack::ensure_sufficient_stack(|| self.eval_fatal_in_place(expr))
+    }
+
+    fn eval_fatal_in_place(&self, expr: &Expr) -> Option<CompileFatal> {
         match &expr.kind {
             ExprKind::Array(array) => {
                 if array.defined_test {
@@ -829,6 +846,10 @@ pub(crate) enum FirstLine<'e> {
 /// call `addDebugInfo()` before writing anything, so a node whose first token comes from one of them gets that
 /// marker's line ([`FirstLine::Marker`]).
 pub(crate) fn first_line(expr: &Expr) -> FirstLine<'_> {
+    twig_value::stack::ensure_sufficient_stack(|| first_line_in_place(expr))
+}
+
+fn first_line_in_place(expr: &Expr) -> FirstLine<'_> {
     match &expr.kind {
         // AssignNameExpression::compile() writes `$context["name"]` without a marker
         ExprKind::ContextVariable(_) | ExprKind::ArrowFunction(_) => FirstLine::Marker(expr.line),
@@ -928,6 +949,10 @@ pub(crate) fn is_php_literal(expr: &Expr) -> bool {
 /// a `RawFilter` or `DefaultFilter`, which compile as their node. `-1 . "b"` is not folded by the parser (`-1` is a
 /// unary minus).
 pub(crate) fn is_parsed_value(expr: &Expr) -> bool {
+    twig_value::stack::ensure_sufficient_stack(|| is_parsed_value_in_place(expr))
+}
+
+fn is_parsed_value_in_place(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Binary(binary) if binary.op == BinaryOp::Concat => {
             is_parsed_value(&binary.left) && is_parsed_value(&binary.right)
@@ -993,6 +1018,9 @@ pub(crate) fn folds_children(expr: &Expr) -> bool {
 pub(crate) fn generated_parse_error(node: &crate::ast::Node) -> bool {
     use crate::ast::NodeRef;
     fn walk_node(node: &crate::ast::Node) -> bool {
+        twig_value::stack::ensure_sufficient_stack(|| walk_node_in_place(node))
+    }
+    fn walk_node_in_place(node: &crate::ast::Node) -> bool {
         // an expression used as a statement (`{{ block(...) }}` in output mode) is the expression node itself
         if let crate::ast::NodeKind::Expression(expr) = &node.kind {
             return walk_expr(expr, false);
@@ -1009,6 +1037,9 @@ pub(crate) fn generated_parse_error(node: &crate::ast::Node) -> bool {
     }
     /// `allowed`: the PHP position of `expr` accepts `...`.
     fn walk_expr(expr: &Expr, allowed: bool) -> bool {
+        twig_value::stack::ensure_sufficient_stack(|| walk_expr_in_place(expr, allowed))
+    }
+    fn walk_expr_in_place(expr: &Expr, allowed: bool) -> bool {
         if let ExprKind::Unary(unary) = &expr.kind
             && unary.op == UnaryOp::Spread
         {

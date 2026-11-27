@@ -1483,7 +1483,10 @@ fn constant_to_value(value: &ConstantValue) -> Value {
                     ConstantKey::Int(i) => ArrayKey::Int(*i),
                     ConstantKey::String(s) => ArrayKey::from_string(PhpString::from(s.as_slice())),
                 };
-                array.insert(key, constant_to_value(item));
+                array.insert(
+                    key,
+                    twig_value::stack::ensure_sufficient_stack(|| constant_to_value(item)),
+                );
             }
             Value::Array(array)
         }
