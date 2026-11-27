@@ -604,8 +604,8 @@ const COMPILE_STACK: usize = 512 * 1024;
 const COMPILE_SEGMENT: usize = 1024 * 1024;
 
 impl Code {
-    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults), with
-    /// [`COMPILE_STACK`] bytes of stack.
+    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults), with at
+    /// least 512 KiB of stack (on a heap-allocated segment when the caller's stack has less left).
     pub fn compile(
         pattern: &[u8],
         options: u32,
@@ -641,8 +641,8 @@ impl Code {
         }
     }
 
-    /// `pcre2_jit_compile()`, with [`COMPILE_STACK`] bytes of stack; returns PCRE2's result code (0 on success,
-    /// negative error).
+    /// `pcre2_jit_compile()`, with at least 512 KiB of stack (as [`Code::compile`]); returns PCRE2's result
+    /// code (0 on success, negative error).
     pub fn jit_compile(&mut self, options: u32) -> c_int {
         let code = self.ptr.as_ptr();
         // SAFETY: valid code pointer, exclusively borrowed.
