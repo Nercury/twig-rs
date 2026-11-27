@@ -53,19 +53,20 @@ use crate::value::{Number, TypeTag, Value};
 /// `ZEND_UNCOMPARABLE`: the result for pairs that have no order, in both directions.
 pub const UNCOMPARABLE: i32 = 1;
 
-/// The deepest nesting of arrays a loose comparison ([`compare`]) goes through: comparing arrays nested
-/// deeper throws `Maximum call stack size reached during comparison`.
+/// The levels of nested arrays a loose comparison ([`compare`]) goes through (nested
+/// `zend_hash_compare()` calls: arrays that are not the same table): the next one throws `Maximum call
+/// stack size reached during comparison`.
 ///
 /// PHP checks its C stack at every `zend_hash_compare()` (the arrays, and the property tables of
 /// objects): with the oracle's 8 MiB stack, `{{ a == b }}` at the top level of a template compares
-/// arrays nested 34,661 deep and throws for 34,662 (PHP's depth moves by a few dozen levels with what
-/// runs below the comparison: `sort`, `in`, a macro).
+/// 34,661 levels and throws at the next (PHP's depth moves by a few dozen levels with what runs below
+/// the comparison: `sort`, `in`, a macro).
 pub const MAX_COMPARE_DEPTH: usize = 34_661;
 
-/// The deepest nesting of arrays an identity comparison ([`identical_checked`]) goes through:
-/// PHP's `===` (`zend_is_identical()`) takes less C stack per level than `==` and throws `Maximum call
-/// stack size reached during comparison` for arrays nested 64,971 deep (`a is same as(b)` at the top
-/// level of a template on the oracle).
+/// The levels of nested arrays an identity comparison ([`identical_checked`]) goes through: PHP's
+/// `===` (`zend_is_identical()`) takes less C stack per level than `==` and throws `Maximum call stack
+/// size reached during comparison` at the 64,971st level (`a is same as(b)` at the top level of a
+/// template on the oracle).
 pub const MAX_IDENTICAL_DEPTH: usize = 64_970;
 
 /// `zend_hash_compare()`'s error when PHP's C stack runs low (`ZEND_CHECK_STACK_LIMIT`).

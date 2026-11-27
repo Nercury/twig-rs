@@ -1,0 +1,117 @@
+# Native stack use
+
+A Rust stack overflow aborts the whole process, and the sandbox renders untrusted templates: every recursion whose
+depth a template, its data or the host decides must not run out of stack. This note records what each recursion
+costs per level, how twig-rs makes the depth independent of the thread's stack (`twig_value::stack`, see
+`plans/engine.md`, "Native stack"), and what PHP does at the same depths (the limits twig-rs reproduces or adds are in
+`reference/deviations.md`: "Stack limits", "Template nesting", "Recursion depth").
+
+## Method
+
+`research/stack-probe/` is a small program outside the workspace (it reads the painted stack with `unsafe`): it runs a
+workload on a thread with a large stack, paints 192 MiB below the stack pointer with a pattern first, and reports the
+deepest byte the workload overwrote. The cost per level is the difference between two depths divided by the
+difference of the depths (`measure.py`), so the constant part (the render, the environment) cancels out. Measured on
+Windows x64 (rustc 1.100.0), release (`opt-level = 3`) and debug builds, on 2026-11-27: "before" is 37c786a, "after"
+the stack growth. On the large thread the stack never runs low, so "after" shows the cost of a level with its checks,
+not the segments.
+
+## Bytes per level
+
+| recursion | release before | release after | debug before | debug after |
+|---|---:|---:|---:|---:|
+| parser: nested parentheses | 1,599 | 1,728 | 5,952 | 6,304 |
+| parser: nested sequences `[[...]]` | 2,064 | 2,160 | 4,608 | 4,960 |
+| parser: chained `not` | 1,166 | 1,262 | 3,296 | 3,644 |
+| parser: nested `if` | 2,478 | 2,574 | 10,160 | 10,400 |
+| parser: nested `for` | 2,704 | 2,800 | 11,888 | 12,128 |
+| parser: chains of `~`, filters, attributes (built in a loop) | 0 | 0 | 0 | 0 |
+| node visitors: a level of an expression | 512 | 528 | 2,336 | 2,672 |
+| node visitors: a nested `if` or `for` | 1,024 | 1,056 | 4,672 | 5,344 |
+| code generator: `~` chain | 1,072 | 1,024 | 5,360 | 5,630 |
+| code generator: filter chain | 1,246 | 1,182 | 3,408 | 3,680 |
+| code generator: attribute chain | 638 | 558 | 3,165 | 3,436 |
+| code generator: nested `if` or `for` | 560 | 576 | 3,088 to 3,456 | 3,360 to 3,728 |
+| drop of the tree: a level of an expression | 143 | 304 | 304 | 864 |
+| drop of the tree: a nested `if` or `for` | 336 | 640 to 704 | 832 | 2,208 |
+| macro calling itself (`_self.r(n - 1)`) | 2,128 | 2,192 | 5,040 | 5,472 |
+| macro through `map` and an arrow function (two units) | 7,520 | 7,728 | 19,840 | 20,704 |
+| `include` of itself | 1,760 | 1,824 | 4,144 | 4,576 |
+| `block()` of itself | 1,840 | 1,904 | 4,848 | 5,312 |
+| arrow function through `invoke` | 3,908 | 4,066 | 10,416 | 10,848 |
+| drop of nested arrays (while 256 KiB are left; in a loop below) | 111 | 255 | 944 | 944 |
+| loose comparison of nested arrays (`==`, `sort`, `in`) | 656 | 384 | 4,720 | 1,728 |
+| identity of nested arrays (`===`, `same as`) | 80 | 96 | 848 | 1,056 |
+| `var_dump` (`dump()`) | 576 | 560 | 2,032 | 2,480 |
+| `var_export` | 400 | 432 | 1,136 | 1,488 |
+| `print_r` | 512 | 544 | 2,720 | 3,072 |
+| `http_build_query` (`url_encode`) | 592 | 832 | 2,144 | 2,896 |
+| `json_encode` (an explicit stack since 0.2) | 0 | 0 | 0 | 0 |
+| `Debug` of nested arrays | 480 | 480 | 1,200 | 1,408 |
+| serde `to_value` of nested sequences | 240 | 272 | 1,648 | 1,904 |
+
+Before, every level used the thread's own stack: a thread of 1 MiB (the Windows main thread) overflowed after about
+980 operands of a `~` chain in release builds (190 in debug builds), 140 levels of macro recursion through `map` (50
+in debug builds, so the default `max_depth` of 200 did not protect it), and comparing, dumping or dropping arrays
+nested a few thousand levels deep (dropping took 111 bytes per level: about 9,000 levels in release builds). The
+parser's limit of 128 nested levels stopped nested tags in release builds, but debug builds overflowed at about 100
+nested `if` tags.
+
+After, a level costs about the same (the checks add a frame: up to 10% for the VM, twice as much for the drop of the
+tree), but each level runs through `twig_value::stack::ensure_sufficient_stack`: when less than 256 KiB of the
+current stack is left, the level moves to a new segment of 1 MiB allocated on the heap, so the depth is bounded by
+memory and by the limits below, not by the thread. Nested arrays are freed recursively while 256 KiB of stack are
+left and in a loop below that (no more stack at all), and the comparison of nested arrays goes from one level to the
+next without `zend_compare()`'s large frame.
+
+The largest step between two checks is a level of nested `for` tags in the parser (12 KiB in debug builds) and a unit
+of the VM (about 10 KiB); PCRE2's compiler, the deepest single step (up to 384 KiB for 250 nested groups), checks for
+512 KiB of its own. The operations a template runs between two checks take much less than the red zone of 256 KiB
+(the `leaf:*` workloads, a whole render each): parsing a date 81 KiB in debug builds (12 KiB in release builds),
+`sort` with an arrow function 47 KiB, `convert_encoding`, `format`, the escapers, `json_encode`, `dump`, `matches`
+20 to 31 KiB. Host code called back from a recursion (filters, functions, object methods) runs with at least about
+200 KiB.
+
+A check costs 0.2 ns on its fast path in a call that does nothing else, 0.7 ns per level of a recursion (release
+build, pinned to a Zen 5 core): the address of a local against the range of the stack known to have room, which the
+check keeps in a thread-local of its own crate. The first version read twig-value's thread-local from the engine,
+which on Windows is a call (5 ns per check), and remembered the stack only up to the probe of its slow path, below
+the caller's, so that a check repeated at the same depth (siblings in the visitors, every unit of a loop of macro
+calls) took the slow path every time: compiling became 2-3% slower and a macro call 4% slower, which the A/B runs
+below no longer show.
+
+## PHP at the same depths
+
+Measured with the oracle (PHP 8.5.13, 8 MiB stack, `zend.max_allowed_stack_size` detected), each case in its own
+container where it could crash PHP:
+
+| construct | PHP compiles up to | beyond |
+|---|---:|---|
+| `x ~ x ~ ...` | 9,965 operands | `ParseError: memory exhausted` (PHP's parser, 10,000 states) |
+| `(x ? 1 : 2) ~ ...` | 9,959 operands | same |
+| `not not ... x` | 9,962 | same |
+| `[[[...1]]]` | 9,963 | same |
+| `x.y.y...`, `x\|upper\|upper...` | 1,661 | same |
+| nested `if` | 1,662 | same |
+| nested `for` | 997 | same |
+| nested parentheses, nested `block` tags | 30,000 and more | the generated code does not nest |
+
+| arrays nested `n + 1` deep (built in the template) | PHP finishes up to `n` = | beyond |
+|---|---:|---|
+| `a == b` | 34,661 | `Error: Maximum call stack size reached during comparison` (wrapped by the template) |
+| `a is same as(b)` | 64,970 | same |
+| `a\|json_encode(0, 1000000)` | 22,609 | `false` (`JSON_ERROR_DEPTH`); with `JSON_PARTIAL_OUTPUT_ON_ERROR` a `null` in its place |
+| `a\|url_encode` | 30,571 | `Error: Maximum call stack size reached.` |
+| `var_dump(a)` (`php -r`) | 52,069 | `nesting level too deep` printed for the element |
+| freeing `a` | 100,000 | segmentation fault somewhere below 300,000 |
+
+The depths move with what runs below the operation: through `sort` the comparison stops at 34,655, in a macro at
+34,676, from `eval()`'d PHP at 34,644. twig-rs throws PHP's errors at the depths of the first column (the top level
+of a template); `var_dump`'s depth comes from `php -r`, as Twig's `dump()` buffers gigabytes of output at that depth.
+A cycle of parents (`{% extends 'b' %}{% set x = block('nope') is defined %}` in `a`, `{% extends 'a' %}` in `b`)
+makes PHP recurse until its memory limit (`Allowed memory size of 268435456 bytes exhausted` with 256M); twig-rs
+stops the walk at `max_depth`.
+
+Compiling deep chains takes time quadratic in their depth in twig-rs, before and after (the PHP model folds every
+operand again at every level): a `~` chain of 8,000 operands compiles in 0.3 s in release builds, nested sequences
+cost more (5,000 levels: 20 s in debug builds).

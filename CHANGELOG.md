@@ -68,10 +68,30 @@ bug.
   before a write is a load.
 - twig-timelib: `TzInfo::posix_cache`, the DST transitions of a zone's POSIX rules computed once per year (a public
   field, so code building a `TzInfo` with a struct literal adds `posix_cache: Default::default()`).
+- Stack safety: no template, template data or host data overflows the native stack, in debug and release builds, on
+  any thread (the 1 MiB main thread of Windows included). The parser, the node visitors, the code generator, the drop
+  of syntax trees and programs, every template call of the VM (bodies, blocks, macros, includes, arrow functions) and
+  the recursive algorithms over values (comparisons, `var_dump`, `http_build_query`, serde, the drop of objects) grow
+  their stack onto heap-allocated segments when it runs low (`twig_value::stack`, on the `stacker` crate, a new
+  dependency of twig-value and twig-pcre); nested arrays are freed in a loop when the stack runs low; PCRE2 compiles
+  patterns on a segment when less than 512 KiB is left. `tests/stack.rs` runs deep cases on 1 MiB threads;
+  `research/stack.md` has the stack each recursion takes per level.
 
 ### Changed
 
 - Rust 2024 edition; the minimum supported Rust version is 1.88. Building needs a C compiler (PCRE2).
+- The parser's nesting limit (`parser::DEFAULT_MAX_NESTING_LEVEL`) is 10,000 instead of 128 and also counts the
+  levels of the trees the parser builds without recursion (chains of operators, filters, attributes, interpolations,
+  the filters of `apply`), so that every template PHP compiles passes and the passes after the parser walk bounded
+  trees.
+- Limits PHP has, reproduced at the depths PHP reaches on the oracle: comparisons reaching the 34,662nd level of nested
+  arrays (`===`: the 64,971st) throw `Maximum call stack size reached during comparison`, `json_encode` fails with
+  `JSON_ERROR_DEPTH` for containers nested 22,611 deep whatever its `depth`, `url_encode` (`http_build_query`) throws
+  `Maximum call stack size reached.` for tables nested 30,573 deep, `dump` (`var_dump`) prints `nesting level too
+  deep` for the elements of arrays nested 52,070 deep. Walks up a cycle of parents (`block('x') is defined`) stop at
+  `max_depth` instead of overflowing the stack.
+- `ast::Expr` and `ast::Node` drop their children with stack growth, so they cannot be destructured by value any more:
+  `Expr::into_kind()` and `Node::into_kind()` take them apart.
 - Licensing: twig-rs remains BSD-3-Clause; each crate's `license` field adds the licences of the code it ports (PHP
   License 3.01, Zend Engine License 2.00 and others, see `NOTICE`). twig-timelib is MIT like timelib, and the
   optional twig-iconv is LGPL-2.1-or-later.

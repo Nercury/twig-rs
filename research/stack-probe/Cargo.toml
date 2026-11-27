@@ -1,0 +1,17 @@
+# The stack probe of research/stack.md: not a member of the workspace (it has a workspace of its own, below), built
+# with `cargo build --release` in this directory.
+[package]
+name = "twig-stack-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "probe"
+path = "src/main.rs"
+
+[dependencies]
+twig = { path = "../..", features = ["serde"] }
+serde_json = "1"
+
+[workspace]

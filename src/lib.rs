@@ -1113,6 +1113,20 @@
 //! from a generator per thread, `{% sandbox %}` and `include(..., sandboxed = true)` sandbox the current thread
 //! only, and the date settings (default timezone, clock) belong to the environment.
 //!
+//! ## Stack use
+//!
+//! No template, template data or host data can overflow the thread's stack (an overflow would abort the process):
+//! the parser, the node visitors, the code generator, the template calls of the virtual machine and the algorithms
+//! over nested values grow their stack as they need, onto segments allocated on the heap when less than 256 KiB of
+//! the current stack is left ([`value::stack`]). Rendering works on any thread, the 1 MiB main thread of Windows and
+//! the 2 MiB threads of Rust and of async runtimes included. Recursion is bounded by limits instead: the nesting of
+//! templates (10,000 levels, see [`parser::DEFAULT_MAX_NESTING_LEVEL`]), the nesting of template calls
+//! ([`EnvironmentOptions::max_depth`], 200 by default; raising it costs memory only, up to about 4 KiB per level in
+//! release builds and 10 KiB in debug builds), and, where PHP stops with an error of its own, the depths at which
+//! PHP does (a comparison reaching the 34,662nd level of nested arrays throws `Maximum call stack size reached during
+//! comparison`). Filters, functions, tests and object methods of the host run with at least 200 KiB of stack; one
+//! that needs more can call [`value::stack::ensure_stack`].
+//!
 //! # How it works
 //!
 //! The pipeline follows Twig's: the lexer ([`lexer`]) and the parser ([`parser`], [`token_parser`]) build a syntax

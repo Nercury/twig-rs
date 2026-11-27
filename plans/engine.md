@@ -122,9 +122,41 @@ sequences with a jump target inside are not fused. `Program::disassemble()` show
 - `Handler::{Loader {catch, ...}, Sandbox {already}}`: `execute()` unwinds the regions of the unit on an exception
   (a `finally` runs, a `catch (LoaderError)` restores the frame, pushes `null` and continues).
 - `step()` dispatches to one function per instruction group, so each frame stays small: template recursion (blocks,
-  includes, macros) costs about 6 KiB of native stack per level in debug builds, 3 KiB in release.
+  includes, macros) costs about 5 KiB of native stack per level in debug builds, 2 KiB in release (`research/stack.md`),
+  on a stack that grows as needed (see "Native stack" below).
 - `handle_exception(state, exception, handler_program)` and `guess()` port `Template::handleException()` /
   `Error::guess()`: the handler's file first, then the outer frames' files; traces innermost first.
+
+## Native stack
+
+A Rust stack overflow aborts the process, so no recursion whose depth comes from a template, its data or the host may
+run out of stack (`research/stack.md` has the cost of each recursion per level and the measurements behind the
+limits):
+
+- `twig_value::stack::ensure_sufficient_stack(f)` runs `f` in place while the thread's stack has at least 256 KiB
+  left (a probe of a local's address against the stack range cached per thread: a fraction of a nanosecond), else on a
+  new 1 MiB segment allocated on the heap by `stacker` (a fiber on Windows, `mmap` elsewhere), released when `f`
+  returns; `ensure_stack(red_zone, f)` asks for more. The engine checks with `crate::stack::ensure_sufficient_stack`,
+  whose cache (`KnownStack`) is a thread-local of the engine's crate: reading another crate's thread-local is a call
+  (about 5 ns on Windows), reading the crate's own a few instructions. Every cache that has checked is forgotten while
+  a segment runs and restored after it. The code between two checks takes at most about 12 KiB in debug
+  builds (a level of nested `for` tags in the parser); PCRE2's compiler (up to 384 KiB) checks for 512 KiB in
+  `twig-pcre`.
+- Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors'
+  own recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator
+  (`expr()`, `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
+  `operand_kind()`, ...), the drop, clone, comparison and dump of `Expr` and `Node` (which cannot be destructured any
+  more: `into_kind()` takes them apart), the drop of `Program` (embedded programs), every unit the VM runs
+  (`run_unit()`: bodies, parents, blocks, macros, includes, embeds, arrow functions, host callables calling back), the
+  walks up the parents (`VmState::up_to_parent()`), nested block chains, trait loading; in twig-value the comparisons,
+  `var_dump`/`var_export`/`print_r`, `http_build_query`, serde, `Debug`, the drop of the last handle of an object, and
+  `IteratorAggregate` chains. Nested arrays are freed recursively while 256 KiB of stack are left and in a loop below
+  (`ArrayData`'s drop); `json_encode` and `count(..., COUNT_RECURSIVE)` use explicit stacks.
+- Limits: the parser's nesting limit (`DEFAULT_MAX_NESTING_LEVEL`, 10,000: recursion levels plus the levels of the
+  trees it builds in loops) bounds the trees the passes after it walk; `max_depth` bounds the units the VM nests and,
+  separately, the walks up the parents; the value algorithms reproduce PHP's stack-limit errors at the oracle's depths
+  (`MAX_COMPARE_DEPTH`, `MAX_IDENTICAL_DEPTH`, `MAX_ENCODE_NESTING`, `MAX_QUERY_DEPTH`, `MAX_VAR_DUMP_DEPTH`).
+- `tests/stack.rs` renders deep templates, recursion, values and host data on threads of 1 MiB.
 
 ## Runtime (`src/runtime`)
 
