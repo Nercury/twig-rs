@@ -134,16 +134,30 @@ pub struct Parser<'a> {
     ignore_unknown_twig_callables: bool,
     embedded_template_parent: Option<Expr>,
     next_macro_variable_id: u32,
+    /// The bodies and expressions being parsed (the recursion of `subparse()` and `parseExpression()`).
     nesting: usize,
+    /// The height of the highest expression `parse_expression` returned since the expression being built started:
+    /// the height of its children so far.
+    subtree: usize,
     max_nesting: usize,
 }
 
-/// The default maximum nesting level of expressions and bodies, see [`Parser::set_max_nesting_level`].
+/// The default maximum nesting level of templates, see [`Parser::set_max_nesting_level`].
 ///
-/// One level of nesting (a body, an expression; `embed` takes two levels) costs up to about 2.7 KiB of stack in
-/// optimized builds and 12 KiB in debug builds (measured on x86-64 with nested tags; expressions cost less), so the
-/// default fits the 1 MiB main-thread stack of Windows in optimized builds and a 2 MiB thread stack in debug builds.
-pub const DEFAULT_MAX_NESTING_LEVEL: usize = 128;
+/// Every level of the parser's recursion counts (a body, an expression, a parenthesis, `embed` twice), and so does
+/// every level of the trees the parser builds without recursion (a chain of operators, filters, attributes, string
+/// interpolations, the filters of `apply`): the limit bounds the depth of the tree that the node visitors and the
+/// code generator walk. The parser and those passes grow the stack as they need ([`twig_value::stack`]), so the
+/// limit only bounds the memory a template can make them use: at most about 120 MB in debug builds and 30 MB in
+/// optimized builds (12 KiB and 2.7 KiB per level of nested `for` tags, the costliest level).
+///
+/// PHP Twig has no limit of its own, but PHP's parser fails with `ParseError: memory exhausted` on the code it
+/// compiles a template to when that code nests more than 10,000 parser states deep: 9,965 chained `~` operators
+/// (9,959 conditional operands, 9,962 `not`, 9,963 nested sequences), 1,661 chained filters or attributes, 1,662
+/// nested `if` and 997 nested `for` tags compile, one more fails. The default lets through every template PHP
+/// compiles, except those with more than about 10,000 nested parentheses or nested blocks, which PHP compiles to code
+/// that does not nest.
+pub const DEFAULT_MAX_NESTING_LEVEL: usize = 10_000;
 
 /// Lexes and parses a template: `$env->parse($env->tokenize($source))` with the lexer built from the registry's
 /// operators. Unlike a [`ParseContext`], it keeps no state between calls, so it does not report the deprecations of
@@ -184,6 +198,7 @@ impl<'a> Parser<'a> {
             embedded_template_parent: None,
             next_macro_variable_id: 0,
             nesting: 0,
+            subtree: 0,
             max_nesting: DEFAULT_MAX_NESTING_LEVEL,
         }
     }
@@ -413,7 +428,9 @@ impl<'a> Parser<'a> {
     /// suggestions) and `Unexpected "%s" tag (expecting closing tag for the "%s" tag defined near line %s).`.
     pub fn subparse(&mut self, test: Option<&EndTagTest<'_>>, drop_needle: bool) -> Result<Node> {
         self.enter_nesting()?;
-        let result = self.subparse_unguarded(test, drop_needle);
+        let result = twig_value::stack::ensure_sufficient_stack(|| {
+            self.subparse_unguarded(test, drop_needle)
+        });
         self.nesting -= 1;
         result
     }
@@ -910,18 +927,31 @@ impl<'a> Parser<'a> {
     /// [nesting limit](Self::set_max_nesting_level).
     pub fn parse_expression(&mut self, precedence: i64) -> Result<Expr> {
         self.enter_nesting()?;
-        let result = self.parse_expression_unguarded(precedence);
+        let outer = std::mem::take(&mut self.subtree);
+        let result = twig_value::stack::ensure_sufficient_stack(|| {
+            self.parse_expression_unguarded(precedence)
+        });
+        // the enclosing expression's children so far: this one (`subtree` is its height) and those before it
+        self.subtree = self.subtree.max(outer);
         self.nesting -= 1;
         result
     }
 
+    /// `parseExpression()`, which leaves the height of the expression in `subtree`. A node is one level higher than
+    /// its highest child: the expressions parsed while its parser ran, and the left operand of an infix parser.
     fn parse_expression_unguarded(&mut self, precedence: i64) -> Result<Expr> {
         let parsers = self.env.expression_parsers();
         let mut expr = self.parse_prefix_expression(parsers)?;
+        let mut height = self.subtree + 1;
+        self.check_nesting(height - 1)?;
         while let Some((id, parser, token)) = self.next_infix_parser(parsers, precedence)? {
+            self.subtree = height;
             expr = parser.parse(self, expr, &token)?;
+            height = self.subtree + 1;
+            self.check_nesting(height - 1)?;
             self.check_precedence_deprecations(id, &mut expr)?;
         }
+        self.subtree = height;
         Ok(expr)
     }
 
@@ -1010,10 +1040,12 @@ impl<'a> Parser<'a> {
         Ok(self.stream.next_if(ty)?.is_some())
     }
 
-    /// Sets the maximum nesting level of expressions and bodies (default [`DEFAULT_MAX_NESTING_LEVEL`]).
+    /// Sets the maximum nesting level of templates (default [`DEFAULT_MAX_NESTING_LEVEL`]): the bodies and
+    /// expressions being parsed, plus the levels of the tree the innermost one builds.
     ///
-    /// Twig has no such limit (PHP's call stack lives on the heap); the recursive Rust parser needs one so that
-    /// pathological templates fail with an error instead of overflowing the thread's stack.
+    /// Twig has no such limit (PHP's call stack lives on the heap, and PHP's own parser fails on the code of
+    /// templates nested deeper than about 10,000 levels); the parser and the passes after it grow the native stack as
+    /// they need, so the limit bounds the memory a template makes them use.
     pub fn set_max_nesting_level(&mut self, level: usize) {
         self.max_nesting = level;
     }
@@ -1024,6 +1056,21 @@ impl<'a> Parser<'a> {
         }
         self.nesting += 1;
         Ok(())
+    }
+
+    /// Fails with `Maximum nesting level of %d reached.` when a tree `levels` levels below the body or expression
+    /// being parsed goes beyond the limit.
+    pub(crate) fn check_nesting(&self, levels: usize) -> Result<()> {
+        if self.nesting.saturating_add(levels) > self.max_nesting {
+            return Err(self.nesting_error());
+        }
+        Ok(())
+    }
+
+    /// Adds `levels` to the height of the children of the expression being built: a prefix parser that builds a
+    /// chain of nodes in a loop (the concatenations of an interpolated string) reports its height this way.
+    pub(crate) fn add_subtree_levels(&mut self, levels: usize) {
+        self.subtree = self.subtree.saturating_add(levels);
     }
 
     #[cold]

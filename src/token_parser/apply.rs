@@ -40,9 +40,13 @@ impl TokenParser for ApplyTokenParser {
             )));
         };
         let op = std::sync::Arc::clone(op);
+        let mut levels = 0;
         loop {
             let current = parser.current_token().clone();
             filter = op.parse(parser, filter, &current)?;
+            // the chain of filters is a tree one level higher per filter
+            levels += 1;
+            parser.check_nesting(levels)?;
             if !parser.stream().test_value(TokenType::Operator, "|") {
                 break;
             }

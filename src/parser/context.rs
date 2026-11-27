@@ -94,7 +94,7 @@ impl ParseContext {
         &self.lexer_options
     }
 
-    /// Sets the maximum nesting level of expressions and bodies (see [`Parser::set_max_nesting_level`]).
+    /// Sets the maximum nesting level of templates (see [`Parser::set_max_nesting_level`]).
     pub fn set_max_nesting_level(&mut self, level: usize) {
         self.max_nesting_level = level;
     }

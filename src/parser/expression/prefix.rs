@@ -110,6 +110,8 @@ fn parse_string_expression(parser: &mut Parser<'_>) -> Result<Expr> {
             break;
         }
     }
+    // the chain of concatenations is as many levels high as there are parts after the first
+    parser.add_subtree_levels(nodes.len().saturating_sub(1));
     let mut nodes = nodes.into_iter();
     // The caller checked that the current token is a string or an interpolation start, so there is one node.
     let mut expr = nodes
