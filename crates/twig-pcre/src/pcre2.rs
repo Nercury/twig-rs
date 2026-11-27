@@ -595,8 +595,17 @@ unsafe impl Send for Code {}
 // SAFETY: see above.
 unsafe impl Sync for Code {}
 
+/// The stack `pcre2_compile()` and `pcre2_jit_compile()` may need: they recurse on the machine stack, bounded by
+/// `PARENS_NEST_LIMIT` (250), and the deepest valid pattern needs between 256 KiB and 384 KiB (`tests/threads.rs`).
+/// With less left on the caller's stack, they run on a heap-allocated segment.
+const COMPILE_STACK: usize = 512 * 1024;
+
+/// The size of that segment.
+const COMPILE_SEGMENT: usize = 1024 * 1024;
+
 impl Code {
-    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults).
+    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults), with
+    /// [`COMPILE_STACK`] bytes of stack.
     pub fn compile(
         pattern: &[u8],
         options: u32,
@@ -613,7 +622,7 @@ impl Code {
         };
         // SAFETY: `pat` is valid for `pattern.len()` bytes (the length is explicit, NULs allowed); the
         // out-parameters are valid; the context pointer is NULL or valid.
-        let code = unsafe {
+        let code = stacker::maybe_grow(COMPILE_STACK, COMPILE_SEGMENT, || unsafe {
             ffi::pcre2_compile_8(
                 pat,
                 pattern.len(),
@@ -622,7 +631,7 @@ impl Code {
                 &raw mut erroroffset,
                 ctx,
             )
-        };
+        });
         match NonNull::new(code) {
             Some(ptr) => Ok(Code { ptr }),
             None => Err(CompileError {
@@ -632,10 +641,14 @@ impl Code {
         }
     }
 
-    /// `pcre2_jit_compile()`; returns PCRE2's result code (0 on success, negative error).
+    /// `pcre2_jit_compile()`, with [`COMPILE_STACK`] bytes of stack; returns PCRE2's result code (0 on success,
+    /// negative error).
     pub fn jit_compile(&mut self, options: u32) -> c_int {
+        let code = self.ptr.as_ptr();
         // SAFETY: valid code pointer, exclusively borrowed.
-        unsafe { ffi::pcre2_jit_compile_8(self.ptr.as_ptr(), options) }
+        stacker::maybe_grow(COMPILE_STACK, COMPILE_SEGMENT, || unsafe {
+            ffi::pcre2_jit_compile_8(code, options)
+        })
     }
 
     fn info_u32(&self, what: u32) -> u32 {

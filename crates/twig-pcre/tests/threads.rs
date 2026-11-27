@@ -69,6 +69,22 @@ fn compiled_code_is_shared_between_threads() {
 const STACK: usize = 512 * 1024;
 
 #[test]
+fn deepest_nesting_compiles_on_any_stack() {
+    // with less than 512 KiB left, pcre2_compile() and pcre2_jit_compile() run on a heap-allocated segment
+    let result = thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(|| {
+            let mut pcre = Pcre::new();
+            let pattern = format!("/{}a{}/", "(".repeat(250), ")".repeat(250));
+            pcre.preg_match(pattern.as_bytes(), b"a", &mut |_| {})
+        })
+        .expect("spawn")
+        .join()
+        .expect("thread panicked");
+    assert_eq!(result, Some(1));
+}
+
+#[test]
 fn deepest_nesting_compiles_on_a_small_stack() {
     // PARENS_NEST_LIMIT 250 bounds the recursion of pcre2_compile() and pcre2_jit_compile(), so the
     // deepest valid pattern needs a bounded amount of stack.

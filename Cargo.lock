@@ -601,6 +601,7 @@ dependencies = [
  "cc",
  "serde",
  "serde_json",
+ "stacker",
 ]
 
 [[package]]

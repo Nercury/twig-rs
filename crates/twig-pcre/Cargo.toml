@@ -28,6 +28,10 @@ default = ["jit"]
 ## the interpreter, whose backtrack/recursion limit behaviour differs from PHP's JIT-enabled build.
 jit = []
 
+[dependencies]
+# A heap-allocated stack segment for pcre2_compile() and pcre2_jit_compile() when the caller's stack runs low.
+stacker.workspace = true
+
 [build-dependencies]
 cc.workspace = true
 
