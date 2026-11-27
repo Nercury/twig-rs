@@ -272,6 +272,35 @@ impl Clone for ArrayData {
     }
 }
 
+impl Drop for ArrayData {
+    /// Frees the table without recursion: a nested table whose last owner this table is gets emptied in a loop, so
+    /// an array nested to any depth (a template builds one in a loop, `{% set a = [a] %}`) is dropped with
+    /// constant stack. PHP frees nested arrays recursively (`zend_array_destroy()`) and crashes somewhere past
+    /// 100,000 levels. Objects among the entries free what they hold through [`ObjectRef`](crate::ObjectRef)'s
+    /// drop, which grows the stack when it runs low.
+    fn drop(&mut self) {
+        let mut pending: Vec<Arc<ArrayData>> = Vec::new();
+        drain_entries(&mut self.entries, &mut pending);
+        while let Some(mut table) = pending.pop() {
+            if let Some(data) = Arc::get_mut(&mut table) {
+                drain_entries(&mut data.entries, &mut pending);
+            }
+        }
+    }
+}
+
+/// Drops `entries`, except the non-empty tables of nested arrays whose last owner they are, which go to `pending`.
+fn drain_entries(entries: &mut Vec<Option<(ArrayKey, Value)>>, pending: &mut Vec<Arc<ArrayData>>) {
+    for entry in entries.drain(..) {
+        if let Some((_, Value::Array(Array(table)))) = entry
+            && table.is_unique()
+            && !table.entries.is_empty()
+        {
+            pending.push(table);
+        }
+    }
+}
+
 /// `zend_hash_check_size()`.
 fn check_size(n: usize) -> u64 {
     let n = n as u64;
@@ -1058,7 +1087,9 @@ impl Array {
     }
 
     /// Port of `zend_is_identical()` for arrays: same table, or same size and, in order, equal keys
-    /// and identical values (`zend_hash_compare(..., ordered = 1)`).
+    /// and identical values (`zend_hash_compare(..., ordered = 1)`). Nested arrays of any depth
+    /// compare ([stack growth](crate::stack)); the engine's `===` is
+    /// [`identical_checked`](crate::compare::identical_checked), which stops where PHP does.
     pub fn identical(&self, other: &Array) -> bool {
         if Array::ptr_eq(self, other) {
             return true;
@@ -1066,9 +1097,11 @@ impl Array {
         if self.len() != other.len() {
             return false;
         }
-        self.iter()
-            .zip(other.iter())
-            .all(|((k1, v1), (k2, v2))| k1 == k2 && v1.identical(v2))
+        crate::stack::ensure_sufficient_stack(|| {
+            self.iter()
+                .zip(other.iter())
+                .all(|((k1, v1), (k2, v2))| k1 == k2 && v1.identical(v2))
+        })
     }
 
     /// A list (`[v0, v1, …]`) from values, keys `0..n`.
@@ -1092,7 +1125,7 @@ impl PartialEq for Array {
 
 impl fmt::Debug for Array {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map().entries(self.iter()).finish()
+        crate::stack::ensure_sufficient_stack(|| f.debug_map().entries(self.iter()).finish())
     }
 }
 
@@ -1195,7 +1228,7 @@ impl IntoIterator for Array {
 
     fn into_iter(self) -> IntoIter {
         let inner = match Arc::try_unwrap(self.0) {
-            Ok(data) => IntoIterInner::Owned(data.entries.into_iter()),
+            Ok(mut data) => IntoIterInner::Owned(std::mem::take(&mut data.entries).into_iter()),
             Err(shared) => IntoIterInner::Shared {
                 data: shared,
                 pos: 0,
@@ -1208,6 +1241,35 @@ impl IntoIterator for Array {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_arrays_drop_without_recursion() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(|| {
+                let mut a = Value::Array(Array::new());
+                for _ in 0..1_000_000 {
+                    a = Value::Array(Array::from_values([a]));
+                }
+                drop(a);
+                // a nested table someone else holds stays as it is
+                let shared =
+                    Value::Array(Array::from_values([Value::Array(Array::from_values([
+                        Value::Int(1),
+                    ]))]));
+                let mut outer = shared.clone();
+                for _ in 0..1000 {
+                    outer = Value::Array(Array::from_values([outer, Value::Int(2)]));
+                }
+                drop(outer);
+                let mut inner = Array::new();
+                inner.insert(0, Value::Int(1));
+                assert!(shared.identical(&Value::Array(Array::from_values([Value::Array(inner)]))));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     fn keys(a: &Array) -> Vec<ArrayKey> {
         a.keys().cloned().collect()

@@ -6,8 +6,8 @@
 //! Arrays and objects are walked with an explicit stack instead of C recursion, in the same order
 //! and with the same per-container bookkeeping (depth check after the children, recursion guards,
 //! `PARTIAL_OUTPUT_ON_ERROR` continuation), so nesting depth is not limited by the Rust stack.
-//! PHP's own C-stack check (`php_json_check_stack_limit()`, a "Maximum stack depth exceeded" error
-//! for nesting in the tens of thousands of levels) is therefore not reproduced.
+//! PHP's own C-stack check (`php_json_check_stack_limit()`) fails a value with `JSON_ERROR_DEPTH`
+//! where it does on the oracle, whatever the `depth` argument ([`MAX_ENCODE_NESTING`]).
 
 use crate::diag::Diagnostics;
 use crate::error::{PhpError, PhpResult, ThrowableClass};
@@ -54,6 +54,14 @@ pub const JSON_THROW_ON_ERROR: i64 = 4_194_304;
 
 /// `PHP_JSON_PARSER_DEFAULT_DEPTH`
 const DEFAULT_DEPTH: i64 = 512;
+
+/// The deepest nesting of arrays and objects the encoder enters. PHP checks its C stack at every array
+/// and object (`php_json_check_stack_limit()` in `php_json_encode_array()`): when it runs low, the
+/// value fails with `JSON_ERROR_DEPTH` (`Maximum stack depth exceeded`; `null` in its place with
+/// `JSON_PARTIAL_OUTPUT_ON_ERROR`), whatever the `depth` argument. On the oracle (8 MiB stack) that
+/// happens for containers nested 22,611 deep (`a|json_encode(0, 1000000)` at the top level of a
+/// template).
+pub const MAX_ENCODE_NESTING: usize = 22_610;
 
 /// `php_json_error_code` (the `JSON_ERROR_*` constants).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -531,6 +539,14 @@ impl Encoder<'_> {
 
     /// The start of `php_json_encode_array()`: entries, recursion check, opening bracket.
     fn start_container(&mut self, val: &Value, stack: &mut Vec<Frame>) -> PhpResult<Step> {
+        // php_json_check_stack_limit(): every frame stands for a C call of PHP's recursion
+        if stack.len() >= MAX_ENCODE_NESTING {
+            self.error = JsonError::Depth;
+            if self.has(PARTIAL) {
+                self.buf.extend_from_slice(b"null");
+            }
+            return Ok(Step::Done(false));
+        }
         let mut encode_as_object = self.has(JSON_FORCE_OBJECT);
         let (entries, is_object, protected) = match val {
             Value::Array(a) => {
@@ -941,17 +957,34 @@ mod tests {
     }
 
     #[test]
-    fn deep_nesting_is_iterative() {
-        let mut v = Value::Int(1);
-        for _ in 0..100_000 {
-            v = Value::Array(Array::from_values([v]));
-        }
+    fn nesting_stops_where_php_runs_out_of_stack() {
+        let nest = |n: usize| {
+            let mut v = Value::Int(1);
+            for _ in 0..n {
+                v = Value::Array(Array::from_values([v]));
+            }
+            v
+        };
         let mut d: Vec<Diagnostic> = Vec::new();
-        let r = json_encode_value(&v, 0, i32::MAX, &mut d).unwrap();
+        let r = json_encode_value(&nest(MAX_ENCODE_NESTING), 0, i32::MAX, &mut d).unwrap();
         assert_eq!(r.error, JsonError::None);
-        assert_eq!(r.output.len(), 200_001);
-        // Dropping deeply nested values recursively is not this module's concern; leak the
-        // value instead of risking a stack overflow in its destructor.
-        std::mem::forget(v);
+        assert_eq!(r.output.len(), 2 * MAX_ENCODE_NESTING + 1);
+        let deep = nest(MAX_ENCODE_NESTING + 1);
+        let r = json_encode_value(&deep, 0, i32::MAX, &mut d).unwrap();
+        assert_eq!(r.error, JsonError::Depth);
+        let partial = JSON_PARTIAL_OUTPUT_ON_ERROR as i32;
+        let r = json_encode_value(&deep, partial, i32::MAX, &mut d).unwrap();
+        assert_eq!(r.error, JsonError::Depth);
+        let expected = [
+            b"[".repeat(MAX_ENCODE_NESTING),
+            b"null".to_vec(),
+            b"]".repeat(MAX_ENCODE_NESTING),
+        ]
+        .concat();
+        assert_eq!(r.output.as_bytes(), expected.as_slice());
+        // the default depth (512) fails first, but partial output goes on to the stack limit
+        let r = json_encode_value(&deep, partial, 512, &mut d).unwrap();
+        assert_eq!(r.output.as_bytes(), expected.as_slice());
+        assert!(d.is_empty());
     }
 }

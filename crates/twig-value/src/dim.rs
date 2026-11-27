@@ -300,14 +300,15 @@ fn count_type_error(value: &Value) -> PhpError {
     ]))
 }
 
-/// Port of `php_count_recursive()`. Arrays cannot contain themselves here (no PHP references), so
-/// the `Recursion detected` branch is unreachable.
+/// Port of `php_count_recursive()`, with a loop over the nested arrays instead of recursion (the sum
+/// does not depend on the order). Arrays cannot contain themselves here (no PHP references), so the
+/// `Recursion detected` branch is unreachable.
 fn count_recursive(a: &Array) -> i64 {
-    let mut n = a.len() as i64;
-    for v in a.values() {
-        if let Value::Array(inner) = v {
-            n += count_recursive(inner);
-        }
+    let mut n = 0;
+    let mut pending: Vec<&Array> = vec![a];
+    while let Some(a) = pending.pop() {
+        n += a.len() as i64;
+        pending.extend(a.values().filter_map(Value::as_array));
     }
     n
 }

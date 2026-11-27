@@ -382,41 +382,70 @@ struct ObjectCell<T: ?Sized> {
 }
 
 /// A handle to a PHP object (`zend_object *`): cloning shares the object.
-#[derive(Clone)]
-pub struct ObjectRef(Arc<ObjectCell<dyn Object>>);
+pub struct ObjectRef(
+    /// The object; `None` only while the handle is dropped (see the `Drop` implementation).
+    Option<Arc<ObjectCell<dyn Object>>>,
+);
+
+impl Clone for ObjectRef {
+    #[inline]
+    fn clone(&self) -> Self {
+        ObjectRef(self.0.clone())
+    }
+}
+
+impl Drop for ObjectRef {
+    /// The last handle of an object frees it with stack to spare ([`stack`](crate::stack)): objects hold values
+    /// that hold objects, nested as deep as a host builds them.
+    fn drop(&mut self) {
+        if let Some(cell) = self.0.take()
+            && Arc::strong_count(&cell) == 1
+        {
+            crate::stack::ensure_sufficient_stack(move || drop(cell));
+        }
+    }
+}
 
 impl ObjectRef {
     /// Wraps an object, assigning a fresh object id.
     pub fn new<T: Object>(obj: T) -> ObjectRef {
         let id = NEXT_OBJECT_ID.fetch_add(1, Ordering::Relaxed);
-        ObjectRef(Arc::new(ObjectCell { id, obj }))
+        ObjectRef(Some(Arc::new(ObjectCell { id, obj })))
+    }
+
+    #[inline]
+    fn cell(&self) -> &Arc<ObjectCell<dyn Object>> {
+        match &self.0 {
+            Some(cell) => cell,
+            None => unreachable!("an object handle is empty only while it is dropped"),
+        }
     }
 
     /// The object id (`spl_object_id()`, the `#N` of `var_dump()`). Ids are unique per process and
     /// never reused, unlike PHP's per-request handle numbers.
     pub fn id(&self) -> u64 {
-        self.0.id
+        self.cell().id
     }
 
     /// Identity (`===` on objects).
     pub fn ptr_eq(a: &ObjectRef, b: &ObjectRef) -> bool {
-        Arc::ptr_eq(&a.0, &b.0)
+        Arc::ptr_eq(a.cell(), b.cell())
     }
 
     /// The handler table.
     pub fn object(&self) -> &dyn Object {
-        &self.0.obj
+        &self.cell().obj
     }
 
     /// Downcasts to a concrete object type.
     pub fn downcast_ref<T: Object>(&self) -> Option<&T> {
-        let any: &dyn Any = &self.0.obj;
+        let any: &dyn Any = &self.cell().obj;
         any.downcast_ref::<T>()
     }
 
     /// The object's class.
     pub fn class(&self) -> &ClassRef {
-        self.0.obj.class()
+        self.cell().obj.class()
     }
 
     /// The class name (`get_class()`, `$obj::class`).
@@ -447,7 +476,7 @@ impl ObjectRef {
         args: CallArgs,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
-        self.0.obj.call(self, lc_method, args, diag)
+        self.cell().obj.call(self, lc_method, args, diag)
     }
 
     /// `$obj->name(...args)` from a foreign scope: case-insensitive lookup in the class's method
@@ -498,11 +527,13 @@ impl ObjectRef {
     /// they are unknown, or when the call fails before any argument is sent (no such method).
     pub fn method_params(&self, name: &str) -> Option<MethodParams> {
         if name.eq_ignore_ascii_case("__invoke") && self.downcast_ref::<Closure>().is_some() {
-            return self.0.obj.method_params("__invoke");
+            return self.cell().obj.method_params("__invoke");
         }
         let class = self.class();
         match class.method_entry(name) {
-            Some((lc, m)) if m.visibility == Visibility::Public => self.0.obj.method_params(lc),
+            Some((lc, m)) if m.visibility == Visibility::Public => {
+                self.cell().obj.method_params(lc)
+            }
             _ if class.method("__call").is_some() => Some(MethodParams::call_trampoline()),
             _ => None,
         }
@@ -520,7 +551,7 @@ impl ObjectRef {
         mode: FetchMode,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
-        self.0.obj.read_property(self, name, mode, diag)
+        self.cell().obj.read_property(self, name, mode, diag)
     }
 
     /// `has_property` handler call.
@@ -530,7 +561,7 @@ impl ObjectRef {
         check: PropertyCheck,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<bool> {
-        self.0.obj.has_property(self, name, check, diag)
+        self.cell().obj.has_property(self, name, check, diag)
     }
 
     /// `$obj->name = value`.
@@ -540,12 +571,12 @@ impl ObjectRef {
         value: Value,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<()> {
-        self.0.obj.write_property(self, name, value, diag)
+        self.cell().obj.write_property(self, name, value, diag)
     }
 
     /// `unset($obj->name)`.
     pub fn unset_property(&self, name: &[u8], diag: &mut dyn Diagnostics) -> PhpResult<()> {
-        self.0.obj.unset_property(self, name, diag)
+        self.cell().obj.unset_property(self, name, diag)
     }
 
     /// Port of `property_exists($obj, $name)`: a declared property that is not private to a parent
@@ -566,7 +597,7 @@ impl ObjectRef {
         purpose: PropertyPurpose,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Vec<PropertyEntry>> {
-        self.0.obj.properties_for(self, purpose, diag)
+        self.cell().obj.properties_for(self, purpose, diag)
     }
 
     /// The properties visible from a foreign scope, initialised ones only, in table order: what
@@ -601,7 +632,7 @@ impl ObjectRef {
         mode: FetchMode,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
-        self.0.obj.read_dimension(self, offset, mode, diag)
+        self.cell().obj.read_dimension(self, offset, mode, diag)
     }
 
     /// `isset($obj[$offset])` (`check_empty == false`) / `!empty($obj[$offset])`.
@@ -611,7 +642,9 @@ impl ObjectRef {
         check_empty: bool,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<bool> {
-        self.0.obj.has_dimension(self, offset, check_empty, diag)
+        self.cell()
+            .obj
+            .has_dimension(self, offset, check_empty, diag)
     }
 
     /// `$obj[$offset] = value` / `$obj[] = value`.
@@ -621,19 +654,19 @@ impl ObjectRef {
         value: Value,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<()> {
-        self.0.obj.write_dimension(self, offset, value, diag)
+        self.cell().obj.write_dimension(self, offset, value, diag)
     }
 
     /// `unset($obj[$offset])`.
     pub fn unset_dimension(&self, offset: &Value, diag: &mut dyn Diagnostics) -> PhpResult<()> {
-        self.0.obj.unset_dimension(self, offset, diag)
+        self.cell().obj.unset_dimension(self, offset, diag)
     }
 
     /// The object part of `count()`: the `count_elements` handler, else `Countable::count()`
     /// converted with `zval_get_long()`. `Ok(None)` when the object is not countable (the caller
     /// raises `count(): Argument #1 ($value) must be of type Countable|array, X given`).
     pub fn count(&self, diag: &mut dyn Diagnostics) -> PhpResult<Option<i64>> {
-        if let Some(n) = self.0.obj.count_elements(self, diag)? {
+        if let Some(n) = self.cell().obj.count_elements(self, diag)? {
             return Ok(Some(n));
         }
         if self.instance_of("Countable") {
@@ -648,12 +681,12 @@ impl ObjectRef {
         &self,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Option<Box<dyn ObjectIterator>>> {
-        self.0.obj.get_iterator(self, diag)
+        self.cell().obj.get_iterator(self, diag)
     }
 
     /// `cast_object` handler call.
     pub fn cast(&self, target: CastTarget, diag: &mut dyn Diagnostics) -> PhpResult<Option<Value>> {
-        self.0.obj.cast(self, target, diag)
+        self.cell().obj.cast(self, target, diag)
     }
 
     /// `(string) $obj`: `cast_object(IS_STRING)` or
@@ -671,7 +704,7 @@ impl ObjectRef {
 
     /// `clone $obj`.
     pub fn clone_object(&self, diag: &mut dyn Diagnostics) -> PhpResult<ObjectRef> {
-        self.0.obj.clone_object(self, diag)
+        self.cell().obj.clone_object(self, diag)
     }
 
     /// `$obj(...args)`: a `Closure`, or an object whose class has `__invoke`; else
@@ -816,6 +849,27 @@ pub fn property_entries_to_array(entries: Vec<PropertyEntry>) -> Array {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deeply_nested_objects_drop_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut value = Value::Null;
+                for i in 0..100_000 {
+                    value = Value::Object(
+                        ObjectBuilder::new("Node")
+                            .property("id", i)
+                            .property("child", value)
+                            .build(),
+                    );
+                }
+                drop(value);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     /// A class with `run($x)` (public), `hidden()` (private) and, when `call` is set, `__call()`.
     struct Probe {

@@ -92,6 +92,12 @@ pub fn urlencode(string: &Value, diag: &mut dyn Diagnostics) -> PhpResult<PhpStr
     Ok(url_encode_bytes(&s, false))
 }
 
+/// The deepest nesting of arrays and objects `http_build_query()` walks: PHP checks its C stack at
+/// every table (`php_url_encode_hash_ex()`) and throws `Maximum call stack size reached.` when it runs
+/// low, which on the oracle (8 MiB stack) happens for tables nested 30,573 deep (`a|url_encode` at
+/// the top level of a template).
+pub const MAX_QUERY_DEPTH: usize = 30_572;
+
 /// The state of one `http_build_query()` run (`smart_str formstr` plus the recursion guard).
 struct QueryBuilder<'a> {
     out: Vec<u8>,
@@ -101,6 +107,11 @@ struct QueryBuilder<'a> {
     raw: bool,
     /// Objects whose property tables are being walked (`GC_PROTECT_RECURSION`).
     visiting: Vec<ObjectRef>,
+    /// The key prefixes of the tables being walked, each one extending the one before it (PHP builds
+    /// a new string per table): a table's prefix is `prefix[..len]` for the length it is given.
+    prefix: Vec<u8>,
+    /// The tables being walked (see [`MAX_QUERY_DEPTH`]).
+    depth: usize,
 }
 
 /// A key of the table being encoded: an integer index or a (property) name.
@@ -116,15 +127,15 @@ impl QueryBuilder<'_> {
         value: &Value,
         key: &QueryKey<'_>,
         num_prefix: &[u8],
-        key_prefix: Option<&[u8]>,
+        key_prefix: Option<usize>,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<()> {
         if self.started {
             self.out.extend_from_slice(self.arg_sep);
         }
         self.started = true;
-        if let Some(prefix) = key_prefix {
-            self.out.extend_from_slice(prefix);
+        if let Some(len) = key_prefix {
+            self.out.extend_from_slice(&self.prefix[..len]);
         }
         match key {
             QueryKey::Name(name) => url_encode_into(&mut self.out, name, self.raw),
@@ -167,25 +178,46 @@ impl QueryBuilder<'_> {
     }
 
     /// Port of `php_url_encode_hash_ex()` (PHPSRC/ext/standard/http.c) for one table: an array's
-    /// elements or the properties of `object` visible from Twig's scope.
+    /// elements or the properties of `object` visible from Twig's scope. `key_prefix` is the length of
+    /// the table's prefix in [`QueryBuilder::prefix`].
     fn table(
         &mut self,
         container: &Value,
         num_prefix: &[u8],
-        key_prefix: Option<&[u8]>,
+        key_prefix: Option<usize>,
+        diag: &mut dyn Diagnostics,
+    ) -> PhpResult<()> {
+        if let Value::Object(o) = container
+            && self.visiting.iter().any(|v| ObjectRef::ptr_eq(v, o))
+        {
+            return Ok(());
+        }
+        // Very deeply structured data could trigger a stack overflow, even without recursion.
+        if self.depth >= MAX_QUERY_DEPTH {
+            return Err(PhpError::error("Maximum call stack size reached."));
+        }
+        self.depth += 1;
+        let result = crate::stack::ensure_sufficient_stack(|| {
+            self.table_in_place(container, num_prefix, key_prefix, diag)
+        });
+        self.depth -= 1;
+        result
+    }
+
+    fn table_in_place(
+        &mut self,
+        container: &Value,
+        num_prefix: &[u8],
+        key_prefix: Option<usize>,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<()> {
         let entries: Vec<(ArrayKey, Value)> = match container {
             Value::Array(a) => a.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-            Value::Object(o) => {
-                if self.visiting.iter().any(|v| ObjectRef::ptr_eq(v, o)) {
-                    return Ok(());
-                }
-                o.visible_properties(diag)?
-                    .into_iter()
-                    .map(|(name, v)| (ArrayKey::Str(name), v))
-                    .collect()
-            }
+            Value::Object(o) => o
+                .visible_properties(diag)?
+                .into_iter()
+                .map(|(name, v)| (ArrayKey::Str(name), v))
+                .collect(),
             _ => unreachable!("tables are arrays or objects"),
         };
         let guard = matches!(container, Value::Object(_));
@@ -203,7 +235,7 @@ impl QueryBuilder<'_> {
         &mut self,
         entries: &[(ArrayKey, Value)],
         num_prefix: &[u8],
-        key_prefix: Option<&[u8]>,
+        key_prefix: Option<usize>,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<()> {
         for (key, value) in entries {
@@ -217,33 +249,24 @@ impl QueryBuilder<'_> {
                 _ => false,
             };
             if nested {
-                let mut prefix: Vec<u8> = Vec::new();
+                // the new prefix extends this table's (`key_prefix` then the key)
+                self.prefix.truncate(key_prefix.unwrap_or(0));
                 match &key {
-                    QueryKey::Name(name) => {
-                        if let Some(kp) = key_prefix {
-                            prefix.extend_from_slice(kp);
-                        }
-                        url_encode_into(&mut prefix, name, self.raw);
-                        prefix.extend_from_slice(if key_prefix.is_some() {
-                            b"%5D%5B"
-                        } else {
-                            b"%5B"
-                        });
-                    }
+                    QueryKey::Name(name) => url_encode_into(&mut self.prefix, name, self.raw),
                     QueryKey::Index(idx) => {
-                        match key_prefix {
-                            Some(kp) => prefix.extend_from_slice(kp),
-                            None => prefix.extend_from_slice(num_prefix),
+                        if key_prefix.is_none() {
+                            self.prefix.extend_from_slice(num_prefix);
                         }
-                        prefix.extend_from_slice(idx.to_string().as_bytes());
-                        prefix.extend_from_slice(if key_prefix.is_some() {
-                            b"%5D%5B"
-                        } else {
-                            b"%5B"
-                        });
+                        self.prefix.extend_from_slice(idx.to_string().as_bytes());
                     }
                 }
-                self.table(value, b"", Some(&prefix), diag)?;
+                self.prefix.extend_from_slice(if key_prefix.is_some() {
+                    b"%5D%5B"
+                } else {
+                    b"%5B"
+                });
+                let len = self.prefix.len();
+                self.table(value, b"", Some(len), diag)?;
             } else if value.is_null() {
                 continue;
             } else {
@@ -278,6 +301,8 @@ pub fn build_query(
         arg_sep: arg_separator.unwrap_or(b"&"),
         raw: encoding_type as i32 == PHP_QUERY_RFC3986 as i32,
         visiting: Vec::new(),
+        prefix: Vec::new(),
+        depth: 0,
     };
     builder.table(data, numeric_prefix, None, diag)?;
     Ok(PhpString::from(builder.out))
@@ -330,6 +355,47 @@ pub fn http_build_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_tables_build_up_to_where_php_does() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                // tables nested `n + 1` deep, with a scalar in the innermost one
+                let nested = |n: usize| {
+                    let mut value = Value::Array(crate::array::Array::from_values([Value::Int(1)]));
+                    for _ in 0..n {
+                        value = Value::Array(crate::array::Array::from_values([value]));
+                    }
+                    value
+                };
+                let mut d = Vec::new();
+                let query = build_query(
+                    &nested(MAX_QUERY_DEPTH - 1),
+                    b"",
+                    None,
+                    PHP_QUERY_RFC3986,
+                    &mut d,
+                )
+                .unwrap();
+                // `0%5B0%5D%5B...0%5D=1`: the key prefix of each table extends its parent's
+                assert_eq!(query.len(), 7 * (MAX_QUERY_DEPTH - 1) + 3);
+                assert!(query.as_bytes().starts_with(b"0%5B0%5D%5B0%5D%5B"));
+                assert!(query.as_bytes().ends_with(b"%5B0%5D=1"));
+                let error = build_query(
+                    &nested(MAX_QUERY_DEPTH),
+                    b"",
+                    None,
+                    PHP_QUERY_RFC3986,
+                    &mut d,
+                )
+                .unwrap_err();
+                assert_eq!(error.message(), "Maximum call stack size reached.");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     #[test]
     fn encoded_strings_match_the_appending_encoder() {

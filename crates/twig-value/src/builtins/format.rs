@@ -59,8 +59,8 @@ pub use json::{
     JSON_INVALID_UTF8_IGNORE, JSON_INVALID_UTF8_SUBSTITUTE, JSON_NUMERIC_CHECK,
     JSON_PARTIAL_OUTPUT_ON_ERROR, JSON_PRESERVE_ZERO_FRACTION, JSON_PRETTY_PRINT,
     JSON_THROW_ON_ERROR, JSON_UNESCAPED_LINE_TERMINATORS, JSON_UNESCAPED_SLASHES,
-    JSON_UNESCAPED_UNICODE, JsonEncoded, JsonError, json_encode, json_encode_call,
-    json_encode_value,
+    JSON_UNESCAPED_UNICODE, JsonEncoded, JsonError, MAX_ENCODE_NESTING, json_encode,
+    json_encode_call, json_encode_value,
 };
 pub use math::{
     RoundingMode, abs, abs_call, ceil, ceil_call, floor, floor_call, math_round, round, round_call,

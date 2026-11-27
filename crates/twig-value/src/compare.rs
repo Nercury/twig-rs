@@ -23,6 +23,11 @@
 //! Exceptions raised during a comparison (`__toString()`, recursion, a throwing diagnostics sink)
 //! abort it with `Err`.
 //!
+//! Nested arrays compare recursively, as in PHP, with [stack growth](crate::stack) at every level.
+//! `zend_hash_compare()` checks PHP's C stack (`ZEND_CHECK_STACK_LIMIT`) and throws `Maximum call
+//! stack size reached during comparison` when it runs low; the comparisons here throw that error
+//! where PHP does on the oracle ([`MAX_COMPARE_DEPTH`], [`MAX_IDENTICAL_DEPTH`]).
+//!
 //! **Known deviation**: PHP switches from the per-slot comparison to the property-table
 //! comparison once an object's property table has been materialised (by `var_dump()`, `foreach`,
 //! `(array)`, a dynamic property, ...); this port uses the table comparison exactly when one of the
@@ -47,6 +52,26 @@ use crate::value::{Number, TypeTag, Value};
 
 /// `ZEND_UNCOMPARABLE`: the result for pairs that have no order, in both directions.
 pub const UNCOMPARABLE: i32 = 1;
+
+/// The deepest nesting of arrays a loose comparison ([`compare`]) goes through: comparing arrays nested
+/// deeper throws `Maximum call stack size reached during comparison`.
+///
+/// PHP checks its C stack at every `zend_hash_compare()` (the arrays, and the property tables of
+/// objects): with the oracle's 8 MiB stack, `{{ a == b }}` at the top level of a template compares
+/// arrays nested 34,661 deep and throws for 34,662 (PHP's depth moves by a few dozen levels with what
+/// runs below the comparison: `sort`, `in`, a macro).
+pub const MAX_COMPARE_DEPTH: usize = 34_661;
+
+/// The deepest nesting of arrays an identity comparison ([`identical_checked`]) goes through:
+/// PHP's `===` (`zend_is_identical()`) takes less C stack per level than `==` and throws `Maximum call
+/// stack size reached during comparison` for arrays nested 64,971 deep (`a is same as(b)` at the top
+/// level of a template on the oracle).
+pub const MAX_IDENTICAL_DEPTH: usize = 64_970;
+
+/// `zend_hash_compare()`'s error when PHP's C stack runs low (`ZEND_CHECK_STACK_LIMIT`).
+fn stack_limit_error() -> PhpError {
+    PhpError::error("Maximum call stack size reached during comparison")
+}
 
 /// A comparison operator of the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,10 +194,54 @@ pub fn spaceship(a: &Value, b: &Value, diag: &mut dyn Diagnostics) -> PhpResult<
 }
 
 /// Port of `zend_is_identical()`: `a === b` (same type and value; floats with `==`, arrays in
-/// order with identical keys and values, objects by handle).
+/// order with identical keys and values, objects by handle). Nested arrays of any depth compare
+/// (`PartialEq`); the engine's `===` is [`identical_checked`].
 #[inline]
 pub fn identical(a: &Value, b: &Value) -> bool {
     a.identical(b)
+}
+
+/// [`identical`] with PHP's stack check: `Maximum call stack size reached during comparison` for
+/// arrays nested deeper than [`MAX_IDENTICAL_DEPTH`], as `===` throws on the oracle.
+///
+/// # Errors
+///
+/// The error above.
+#[inline]
+pub fn identical_checked(a: &Value, b: &Value) -> PhpResult<bool> {
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => identical_arrays(x, y, 0),
+        _ => Ok(a.identical(b)),
+    }
+}
+
+/// `zend_is_identical()` of two arrays, `depth` levels below the first: same table, else
+/// `zend_hash_compare(..., ordered = 1)`, which checks the stack before it counts the elements.
+fn identical_arrays(x: &Array, y: &Array, depth: usize) -> PhpResult<bool> {
+    if Array::ptr_eq(x, y) {
+        return Ok(true);
+    }
+    if depth >= MAX_IDENTICAL_DEPTH {
+        return Err(stack_limit_error());
+    }
+    if x.len() != y.len() {
+        return Ok(false);
+    }
+    crate::stack::ensure_sufficient_stack(|| {
+        for ((k1, v1), (k2, v2)) in x.iter().zip(y.iter()) {
+            if k1 != k2 {
+                return Ok(false);
+            }
+            let same = match (v1, v2) {
+                (Value::Array(a1), Value::Array(a2)) => identical_arrays(a1, a2, depth + 1)?,
+                _ => v1.identical(v2),
+            };
+            if !same {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
 }
 
 /// `ZEND_THREEWAY_COMPARE()` on doubles: NaN gives `1`.
@@ -361,6 +430,8 @@ enum Guard {
 struct Comparer<'d> {
     diag: &'d mut dyn Diagnostics,
     guards: Vec<Guard>,
+    /// The `zend_hash_compare()` calls under way (see [`MAX_COMPARE_DEPTH`]).
+    depth: usize,
 }
 
 /// `Nesting level too deep - recursive dependency?`
@@ -373,6 +444,7 @@ impl<'d> Comparer<'d> {
         Comparer {
             diag,
             guards: Vec::new(),
+            depth: 0,
         }
     }
 
@@ -496,8 +568,13 @@ impl<'d> Comparer<'d> {
         }
     }
 
-    /// The object branch of `zend_compare()`.
+    /// The object branch of `zend_compare()`. Objects compare their properties (or what their class's
+    /// handler compares) with [stack growth](crate::stack).
     fn compare_object(&mut self, op1: &Value, op2: &Value) -> PhpResult<i32> {
+        crate::stack::ensure_sufficient_stack(|| self.compare_object_in_place(op1, op2))
+    }
+
+    fn compare_object_in_place(&mut self, op1: &Value, op2: &Value) -> PhpResult<i32> {
         let (object, other, object_is_left) = match (op1, op2) {
             (Value::Object(o), other) => (o, other, true),
             (other, Value::Object(o)) => (o, other, false),
@@ -590,9 +667,15 @@ impl<'d> Comparer<'d> {
         if count1 != count2 {
             return Ok(if count1 > count2 { 1 } else { -1 });
         }
+        // zend_hash_compare(): the stack check, then the recursion guard
+        if self.depth >= MAX_COMPARE_DEPTH {
+            return Err(stack_limit_error());
+        }
         let guard = Guard::ObjectTable(obj1.id());
         self.protect(guard)?;
+        self.depth += 1;
         let result = self.compare_property_tables(&slots1, &slots2, &dyn1, store2);
+        self.depth -= 1;
         self.unprotect(guard);
         result
     }
@@ -678,15 +761,21 @@ impl<'d> Comparer<'d> {
         }
     }
 
-    /// Port of `zend_compare_symbol_tables()` / `zend_hash_compare(ht1, ht2, ..., ordered = 0)`.
+    /// Port of `zend_compare_symbol_tables()` / `zend_hash_compare(ht1, ht2, ..., ordered = 0)`, with
+    /// PHP's stack check ([`MAX_COMPARE_DEPTH`]) and [stack growth](crate::stack).
     fn compare_arrays(&mut self, ht1: &Array, ht2: &Array) -> PhpResult<i32> {
         if Array::ptr_eq(ht1, ht2) {
             return Ok(0);
         }
+        if self.depth >= MAX_COMPARE_DEPTH {
+            return Err(stack_limit_error());
+        }
         // It's enough to protect only one of the arrays.
         let guard = Guard::Table(ht1.table_id());
         self.protect(guard)?;
-        let result = self.compare_arrays_impl(ht1, ht2);
+        self.depth += 1;
+        let result = crate::stack::ensure_sufficient_stack(|| self.compare_arrays_impl(ht1, ht2));
+        self.depth -= 1;
         self.unprotect(guard);
         result
     }
@@ -700,7 +789,12 @@ impl<'d> Comparer<'d> {
             let Some(v2) = ht2.get(key) else {
                 return Ok(1);
             };
-            let r = self.compare(v1, v2)?;
+            // nested arrays go straight to the next level (what `zend_compare()` does with them first), which keeps
+            // the stack of a level small
+            let r = match (v1, v2) {
+                (Value::Array(a1), Value::Array(a2)) => self.compare_arrays(a1, a2)?,
+                _ => self.compare(v1, v2)?,
+            };
             if r != 0 {
                 return Ok(r);
             }
@@ -713,6 +807,70 @@ impl<'d> Comparer<'d> {
 mod tests {
     use super::*;
     use crate::object::StdClass;
+
+    /// `n` arrays of one element around `inner`.
+    fn nested_around(n: usize, inner: Value) -> Value {
+        let mut value = inner;
+        for _ in 0..n {
+            value = Value::Array(Array::from_values([value]));
+        }
+        value
+    }
+
+    /// Arrays nested `n + 1` deep (the innermost one empty, shared like PHP's empty array).
+    fn nested(n: usize) -> Value {
+        nested_around(n, Value::Array(Array::new()))
+    }
+
+    #[test]
+    fn deep_arrays_compare_up_to_where_php_does() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let message = "Maximum call stack size reached during comparison";
+                let mut d = Vec::new();
+                let one = || Value::Array(Array::from_values([Value::Int(1)]));
+                let (a, b) = (nested(MAX_COMPARE_DEPTH), nested(MAX_COMPARE_DEPTH));
+                assert_eq!(compare(&a, &b, &mut d).unwrap(), 0);
+                let (a, b) = (nested(MAX_COMPARE_DEPTH + 1), nested(MAX_COMPARE_DEPTH + 1));
+                assert_eq!(compare(&a, &b, &mut d).unwrap_err().message(), message);
+                // `zend_hash_compare()` checks the stack before it counts the elements
+                let (a, b) = (
+                    nested(MAX_COMPARE_DEPTH - 1),
+                    nested_around(MAX_COMPARE_DEPTH - 1, one()),
+                );
+                assert_eq!(compare(&a, &b, &mut d).unwrap(), -1);
+                let (a, b) = (
+                    nested(MAX_COMPARE_DEPTH),
+                    nested_around(MAX_COMPARE_DEPTH, one()),
+                );
+                assert_eq!(compare(&a, &b, &mut d).unwrap_err().message(), message);
+                let (a, b) = (nested(MAX_IDENTICAL_DEPTH), nested(MAX_IDENTICAL_DEPTH));
+                assert!(identical_checked(&a, &b).unwrap());
+                let (a, b) = (
+                    nested(MAX_IDENTICAL_DEPTH + 1),
+                    nested(MAX_IDENTICAL_DEPTH + 1),
+                );
+                assert_eq!(identical_checked(&a, &b).unwrap_err().message(), message);
+                // `identical()` and `PartialEq` have no limit
+                assert!(identical(&a, &b));
+                assert_eq!(a, b);
+                let (a, b) = (
+                    nested(MAX_IDENTICAL_DEPTH - 1),
+                    nested_around(MAX_IDENTICAL_DEPTH - 1, one()),
+                );
+                assert!(!identical_checked(&a, &b).unwrap());
+                let (a, b) = (
+                    nested(MAX_IDENTICAL_DEPTH),
+                    nested_around(MAX_IDENTICAL_DEPTH, one()),
+                );
+                assert_eq!(identical_checked(&a, &b).unwrap_err().message(), message);
+                assert!(d.is_empty());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     fn cmp(a: impl Into<Value>, b: impl Into<Value>) -> i32 {
         compare(&a.into(), &b.into(), &mut Vec::new()).unwrap()

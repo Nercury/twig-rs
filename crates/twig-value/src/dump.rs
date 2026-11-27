@@ -23,6 +23,11 @@
 //! Diagnostics: `Illegal member variable name` / `Corrupt member variable name` notices for
 //! malformed mangled property names (`zend_unmangle_property_name_ex()`), the `var_export`
 //! recursion warning, and whatever the objects' property handlers report.
+//!
+//! Nested values are walked recursively with [stack growth](crate::stack) at every level, so any
+//! depth is dumped. `var_dump` checks PHP's C stack before each element (`ZEND_CHECK_STACK_LIMIT`)
+//! and prints `nesting level too deep` in its place when it runs low, which happens on the oracle
+//! for the elements of arrays nested [`MAX_VAR_DUMP_DEPTH`] + 1 deep; `var_dump` does the same here.
 
 use crate::array::Array;
 use crate::diag::Diagnostics;
@@ -32,6 +37,12 @@ use crate::key::ArrayKey;
 use crate::object::{ClassKind, EnumBacking, ObjectRef, PropertyEntry, PropertyPurpose};
 use crate::string::PhpString;
 use crate::value::Value;
+
+/// The deepest array or object whose elements `var_dump` prints: deeper ones print `nesting level
+/// too deep` (indented, without a newline) in place of each element, as PHP does when its C stack
+/// runs low (`php_array_element_dump()`, `php_object_property_dump()`). Measured on the oracle (8 MiB
+/// stack, `php -r 'var_dump($a);'`): the elements of the array nested 52,070 deep are not printed.
+pub const MAX_VAR_DUMP_DEPTH: usize = 52_069;
 
 /// `var_dump($value)`: the dump text, ending with a newline.
 pub fn var_dump(value: &Value, diag: &mut dyn Diagnostics) -> PhpResult<PhpString> {
@@ -183,6 +194,8 @@ struct Dumper<'o, 'd> {
     out: &'o mut Vec<u8>,
     diag: &'d mut dyn Diagnostics,
     guards: Vec<Guard>,
+    /// The deepest container whose elements `var_dump` prints ([`MAX_VAR_DUMP_DEPTH`]).
+    max_depth: usize,
 }
 
 impl<'o, 'd> Dumper<'o, 'd> {
@@ -191,7 +204,14 @@ impl<'o, 'd> Dumper<'o, 'd> {
             out,
             diag,
             guards: Vec::new(),
+            max_depth: MAX_VAR_DUMP_DEPTH,
         }
+    }
+
+    /// Whether the elements of a container dumped at `level` (`2 * depth - 1`) are beyond the deepest
+    /// container whose elements are printed.
+    fn nesting_too_deep(&self, level: usize) -> bool {
+        level.div_ceil(2) > self.max_depth
     }
 
     fn put(&mut self, s: &[u8]) {
@@ -234,8 +254,10 @@ impl<'o, 'd> Dumper<'o, 'd> {
                 self.put(s);
                 self.put(b"\"\n");
             }
-            Value::Array(a) => self.dump_array(a, level)?,
-            Value::Object(o) => self.dump_object(o, level)?,
+            Value::Array(a) => crate::stack::ensure_sufficient_stack(|| self.dump_array(a, level))?,
+            Value::Object(o) => {
+                crate::stack::ensure_sufficient_stack(|| self.dump_object(o, level))?
+            }
         }
         Ok(())
     }
@@ -245,6 +267,11 @@ impl<'o, 'd> Dumper<'o, 'd> {
         self.put(head.as_bytes());
         for (key, val) in a.iter() {
             // php_array_element_dump()
+            if self.nesting_too_deep(level) {
+                self.spaces(level + 1);
+                self.put(b"nesting level too deep");
+                continue;
+            }
             self.spaces(level + 1);
             match key {
                 ArrayKey::Int(i) => {
@@ -309,6 +336,11 @@ impl<'o, 'd> Dumper<'o, 'd> {
 
     /// Port of `php_object_property_dump()`.
     fn property_dump(&mut self, e: &PropertyEntry, level: usize) -> PhpResult<()> {
+        if self.nesting_too_deep(level) {
+            self.spaces(level + 1);
+            self.put(b"nesting level too deep");
+            return Ok(());
+        }
         self.spaces(level + 1);
         match &e.key {
             ArrayKey::Int(i) => {
@@ -355,8 +387,17 @@ impl<'o, 'd> Dumper<'o, 'd> {
 
     // ---------------------------------------------------------------- var_export
 
-    /// Port of `php_var_export_ex()`.
+    /// Port of `php_var_export_ex()`, with [stack growth](crate::stack) for nested values.
     fn var_export(&mut self, v: &Value, level: usize) -> PhpResult<()> {
+        match v {
+            Value::Array(_) | Value::Object(_) => {
+                crate::stack::ensure_sufficient_stack(|| self.var_export_in_place(v, level))
+            }
+            _ => self.var_export_in_place(v, level),
+        }
+    }
+
+    fn var_export_in_place(&mut self, v: &Value, level: usize) -> PhpResult<()> {
         match v {
             Value::Bool(false) => self.put(b"false"),
             Value::Bool(true) => self.put(b"true"),
@@ -484,8 +525,17 @@ impl<'o, 'd> Dumper<'o, 'd> {
 
     // ---------------------------------------------------------------- print_r
 
-    /// Port of `zend_print_zval_r_to_buf()`.
+    /// Port of `zend_print_zval_r_to_buf()`, with [stack growth](crate::stack) for nested values.
     fn print_r(&mut self, v: &Value, indent: usize) -> PhpResult<()> {
+        match v {
+            Value::Array(_) | Value::Object(_) => {
+                crate::stack::ensure_sufficient_stack(|| self.print_r_in_place(v, indent))
+            }
+            _ => self.print_r_in_place(v, indent),
+        }
+    }
+
+    fn print_r_in_place(&mut self, v: &Value, indent: usize) -> PhpResult<()> {
         match v {
             Value::Array(a) => {
                 self.put(b"Array\n");
@@ -592,6 +642,43 @@ impl<'o, 'd> Dumper<'o, 'd> {
 mod tests {
     use super::*;
     use crate::object::StdClass;
+
+    #[test]
+    fn nesting_too_deep_replaces_the_elements_of_the_deepest_containers() {
+        // PHP prints the message instead of each element, without a newline, then closes the container
+        let mut nested = Value::Array(Array::from_values([Value::Int(1), Value::Int(2)]));
+        nested = Value::Array(Array::from_values([nested]));
+        let mut out = Vec::new();
+        let mut diag = Vec::new();
+        let mut dumper = Dumper::new(&mut out, &mut diag);
+        dumper.max_depth = 1;
+        dumper.var_dump(&nested, 1).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "array(1) {\n  [0]=>\n  array(2) {\n    nesting level too deep    nesting level too deep  }\n}\n"
+        );
+    }
+
+    #[test]
+    fn deep_values_dump_on_a_small_stack() {
+        let dump = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut value = Value::Array(Array::new());
+                for _ in 0..2000 {
+                    value = Value::Array(Array::from_values([value]));
+                }
+                (dump(&value), export(&value), pr(&value))
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(dump.0.starts_with("array(1) {\n  [0]=>\n  array(1) {\n"));
+        assert!(dump.0.ends_with("}\n"));
+        assert!(!dump.0.contains("nesting level too deep"));
+        assert!(dump.1.starts_with("array (\n  0 => \n  array (\n"));
+        assert!(dump.2.starts_with("Array\n(\n    [0] => Array\n"));
+    }
 
     fn dump(v: &Value) -> String {
         var_dump(v, &mut Vec::new()).unwrap().to_string()
