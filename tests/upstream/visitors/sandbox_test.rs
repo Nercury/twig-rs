@@ -29,11 +29,11 @@ fn traverse(node: Node) -> Node {
     NodeTraverser::new(&extensions, [Arc::new(SandboxNodeVisitor) as _])
         .traverse(&mut module, &mut deprecations)
         .unwrap();
-    let NodeKind::Module(module) = module.kind else {
+    let NodeKind::Module(module) = module.into_kind() else {
         unreachable!()
     };
-    let NodeKind::Body(body) = module.body.kind else {
-        panic!("the body is not a BodyNode: {:?}", module.body)
+    let NodeKind::Body(body) = module.body.into_kind() else {
+        panic!("the body is not a BodyNode")
     };
     body.into_entries().remove(0).1
 }

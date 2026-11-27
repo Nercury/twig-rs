@@ -277,10 +277,10 @@ fn correctness(input: Node) -> Result<Node> {
         Source::new("", "index"),
     );
     traverse(&mut module, vec![Arc::new(CorrectnessNodeVisitor)])?;
-    let NodeKind::Module(module) = module.kind else {
+    let NodeKind::Module(module) = module.into_kind() else {
         unreachable!()
     };
-    let NodeKind::Body(body) = module.body.kind else {
+    let NodeKind::Body(body) = module.body.into_kind() else {
         unreachable!()
     };
     Ok(body.into_entries().remove(0).1)

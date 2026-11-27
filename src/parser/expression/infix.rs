@@ -197,7 +197,12 @@ impl InfixExpressionParser for AssignmentExpressionParser {
             return Err(Error::logic(format!("Unknown operator: {}.", self.name)));
         }
 
-        if let ExprKind::Array(mut array) = left.kind {
+        if matches!(left.kind, ExprKind::Array(_)) {
+            let mut left = left;
+            let ExprKind::Array(mut array) = std::mem::replace(&mut left.kind, ExprKind::Empty)
+            else {
+                unreachable!("an array expression");
+            };
             let is_sequence = array.is_sequence();
             if array.elements.is_empty()
                 || (is_sequence
@@ -222,10 +227,7 @@ impl InfixExpressionParser for AssignmentExpressionParser {
             } else {
                 BinaryOp::ObjectDestructuringSet
             };
-            let left = Expr {
-                kind: ExprKind::Array(array),
-                ..left
-            };
+            left.kind = ExprKind::Array(array);
             return Expr::binary(op, left, right, token.line());
         }
 

@@ -918,7 +918,7 @@ fn set_spread_check_counts(mut node: NodeMut<'_>, counts: &mut impl Iterator<Ite
         let count = counts.next().unwrap_or(0);
         let mut operand = std::mem::replace(&mut unary.node, Expr::empty(0));
         loop {
-            match operand.kind {
+            match std::mem::replace(&mut operand.kind, ExprKind::Empty) {
                 ExprKind::CheckToString(check) if check.spread => operand = check.expr,
                 kind => {
                     operand.kind = kind;

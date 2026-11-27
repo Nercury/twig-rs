@@ -51,10 +51,11 @@ pub struct SandboxedFunction {
 
 impl Clone for Expr {
     /// Twig's `__clone()` (a deep clone). The parser's precedence bookkeeping is not copied, as a PHP clone is a new
-    /// key of the parser's weak map.
+    /// key of the parser's weak map. Each level clones with [stack growth](twig_value::stack): trees nest as deep as
+    /// templates write them.
     fn clone(&self) -> Self {
         Expr {
-            kind: self.kind.clone(),
+            kind: twig_value::stack::ensure_sufficient_stack(|| self.kind.clone()),
             line: self.line,
             with_parentheses: self.with_parentheses,
             always_defined: self.always_defined,
@@ -67,7 +68,7 @@ impl Clone for Expr {
 
 impl PartialEq for Expr {
     fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind
+        twig_value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
             && self.line == other.line
             && self.with_parentheses == other.with_parentheses
             && self.always_defined == other.always_defined
@@ -79,6 +80,26 @@ impl PartialEq for Expr {
 impl fmt::Debug for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&super::dump::dump_expr(self))
+    }
+}
+
+impl Drop for Expr {
+    /// Drops the children with [stack growth](twig_value::stack): trees nest as deep as templates write them (the
+    /// parser builds left-deep chains of operators, filters and attributes in a loop), and visitors and extensions
+    /// build trees too.
+    fn drop(&mut self) {
+        if !self.kind.is_leaf() {
+            let kind = std::mem::replace(&mut self.kind, ExprKind::Empty);
+            twig_value::stack::ensure_sufficient_stack(move || drop(kind));
+        }
+    }
+}
+
+impl Expr {
+    /// The node class with its attributes and children, taking the expression apart (`Expr` cannot be destructured:
+    /// it drops its children with stack growth).
+    pub fn into_kind(mut self) -> ExprKind {
+        std::mem::replace(&mut self.kind, ExprKind::Empty)
     }
 }
 
@@ -129,6 +150,22 @@ pub enum ExprKind {
     CheckToString(Box<CheckToStringExpr>),
     /// An expression node class defined by an extension.
     Custom(Box<dyn CustomExpr>),
+}
+
+impl ExprKind {
+    /// Whether the class has no child expressions or nodes.
+    fn is_leaf(&self) -> bool {
+        matches!(
+            self,
+            ExprKind::Constant(_)
+                | ExprKind::ContextVariable(_)
+                | ExprKind::AssignContextVariable(_)
+                | ExprKind::LocalVariable(_)
+                | ExprKind::MacroVariable(_)
+                | ExprKind::Parent(_)
+                | ExprKind::Empty
+        )
+    }
 }
 
 /// `ConstantExpression`.

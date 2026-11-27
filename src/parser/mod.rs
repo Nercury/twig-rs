@@ -1192,7 +1192,9 @@ impl<'a> Parser<'a> {
 
             let mut name = None;
             if matches!(&value.kind, ExprKind::Binary(binary) if binary.op == BinaryOp::Set) {
-                if let ExprKind::Binary(binary) = value.kind {
+                if let ExprKind::Binary(binary) =
+                    std::mem::replace(&mut value.kind, ExprKind::Empty)
+                {
                     let binary = *binary;
                     name = binary.left.context_variable_name().map(<[u8]>::to_vec);
                     value = binary.right;

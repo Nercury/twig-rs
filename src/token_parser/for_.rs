@@ -80,7 +80,7 @@ impl TokenParser for ForTokenParser {
 
 /// The expression of an assignment target node.
 fn into_expr(node: Node) -> Result<Expr> {
-    match node.kind {
+    match node.into_kind() {
         NodeKind::Expression(expr) => Ok(*expr),
         _ => Err(Error::logic("An assignment target must be an expression.")),
     }

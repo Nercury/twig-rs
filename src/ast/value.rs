@@ -248,7 +248,10 @@ impl From<&ConstantValue> for AttrValue {
                             ArrayKey::Int(i) => AttrValue::Int(*i),
                             ArrayKey::String(s) => AttrValue::String(s.clone()),
                         };
-                        (key, AttrValue::from(v))
+                        (
+                            key,
+                            twig_value::stack::ensure_sufficient_stack(|| AttrValue::from(v)),
+                        )
                     })
                     .collect(),
             ),

@@ -43,7 +43,12 @@ fn short_class(class: &str) -> &str {
     class.strip_prefix("Twig\\Node\\").unwrap_or(class)
 }
 
+/// One node and its children, with [stack growth](twig_value::stack) (trees nest as deep as templates write them).
 fn write_ref(out: &mut Vec<u8>, node: NodeRef<'_>, prefix: &str, depth: usize) {
+    twig_value::stack::ensure_sufficient_stack(|| write_ref_in_place(out, node, prefix, depth));
+}
+
+fn write_ref_in_place(out: &mut Vec<u8>, node: NodeRef<'_>, prefix: &str, depth: usize) {
     if !out.is_empty() {
         out.push(b'\n');
     }
@@ -173,7 +178,7 @@ fn write_value(out: &mut Vec<u8>, value: &AttrValue) {
             out.push(b')');
         }
         AttrValue::String(s) => quote(out, s),
-        AttrValue::Array(items) => {
+        AttrValue::Array(items) => twig_value::stack::ensure_sufficient_stack(|| {
             out.push(b'[');
             for (i, (k, v)) in items.iter().enumerate() {
                 if i > 0 {
@@ -184,7 +189,7 @@ fn write_value(out: &mut Vec<u8>, value: &AttrValue) {
                 write_value(out, v);
             }
             out.push(b']');
-        }
+        }),
         AttrValue::Object(repr) => out.extend_from_slice(repr.as_bytes()),
     }
 }

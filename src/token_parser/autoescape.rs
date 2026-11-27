@@ -23,7 +23,7 @@ impl TokenParser for AutoEscapeTokenParser {
             ConstantValue::string("html")
         } else {
             let expr = parser.parse_expression(0)?;
-            let ExprKind::Constant(constant) = expr.kind else {
+            let ExprKind::Constant(constant) = expr.into_kind() else {
                 return Err(syntax_error(
                     parser,
                     "An escaping strategy must be a string or false.",

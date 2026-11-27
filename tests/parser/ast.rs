@@ -205,7 +205,7 @@ fn temp_names_are_checked_and_normalized() {
         local("12").kind,
         ExprKind::LocalVariable(TempName::Int(12))
     ));
-    let ExprKind::LocalVariable(TempName::String(name)) = local("this").kind else {
+    let ExprKind::LocalVariable(TempName::String(name)) = local("this").into_kind() else {
         panic!()
     };
     assert_eq!(name, "\u{035C}this".as_bytes());

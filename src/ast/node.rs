@@ -13,7 +13,6 @@ use crate::error::{Error, Result};
 use crate::source::Source;
 
 /// A node. Twig: `Twig\Node\Node` and its subclasses.
-#[derive(Clone, PartialEq)]
 pub struct Node {
     /// The node class with its attributes and children.
     pub kind: NodeKind,
@@ -28,6 +27,56 @@ pub struct Node {
 impl fmt::Debug for Node {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&super::dump::dump_node(self))
+    }
+}
+
+impl Clone for Node {
+    /// A deep clone, each level with [stack growth](twig_value::stack): bodies nest as deep as templates write them.
+    fn clone(&self) -> Self {
+        Node {
+            kind: twig_value::stack::ensure_sufficient_stack(|| self.kind.clone()),
+            line: self.line,
+            tag: self.tag.clone(),
+            documentation: self.documentation.clone(),
+        }
+    }
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        twig_value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
+            && self.line == other.line
+            && self.tag == other.tag
+            && self.documentation == other.documentation
+    }
+}
+
+impl Drop for Node {
+    /// Drops the children with [stack growth](twig_value::stack) (see `Expr`'s drop).
+    fn drop(&mut self) {
+        if !matches!(
+            self.kind,
+            NodeKind::Empty
+                | NodeKind::Text(_)
+                | NodeKind::ForLoop(_)
+                | NodeKind::BlockReference(_)
+                | NodeKind::MacroDeclaration(_)
+                | NodeKind::Config
+                | NodeKind::Flush
+                | NodeKind::Type(_)
+                | NodeKind::CheckSecurityCall
+        ) {
+            let kind = std::mem::replace(&mut self.kind, NodeKind::Empty);
+            twig_value::stack::ensure_sufficient_stack(move || drop(kind));
+        }
+    }
+}
+
+impl Node {
+    /// The node class with its attributes and children, taking the node apart (`Node` cannot be destructured: it
+    /// drops its children with stack growth).
+    pub fn into_kind(mut self) -> NodeKind {
+        std::mem::replace(&mut self.kind, NodeKind::Empty)
     }
 }
 
@@ -645,7 +694,9 @@ impl Node {
         if capture {
             safe = true;
             let values_line = values.line;
-            values = match values.kind {
+            let tag = values.tag.take();
+            let documentation = values.documentation.take();
+            values = match values.into_kind() {
                 NodeKind::Nodes(ref list) if list.is_empty() => {
                     capture = false;
                     Node::expression(Expr::constant("", values_line))
@@ -664,9 +715,9 @@ impl Node {
                 kind => {
                     let body = Node {
                         kind,
-                        line: values.line,
-                        tag: values.tag,
-                        documentation: values.documentation,
+                        line: values_line,
+                        tag,
+                        documentation,
                     };
                     Node::new(
                         NodeKind::Capture(Box::new(CaptureNode { body, raw: false })),
