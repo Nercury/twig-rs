@@ -271,8 +271,12 @@ impl BlockChain {
                 continue;
             };
             if !lock(&chain.inner.state).fixed {
-                // a nested chain that can still move may resolve to other blocks on every call
-                chain.resolve_blocks(state, &ops::array_union(context, &chain.inner.context))?;
+                // a nested chain that can still move may resolve to other blocks on every call (chains nest as deep
+                // as the host nests them)
+                let context = ops::array_union(context, &chain.inner.context);
+                twig_value::stack::ensure_sufficient_stack(|| {
+                    chain.resolve_blocks(state, &context)
+                })?;
                 stale = true;
             }
             fixed = fixed && lock(&chain.inner.state).fixed;
@@ -349,7 +353,9 @@ impl BlockChain {
     fn entry_template(&self) -> Arc<Template> {
         match &self.inner.templates[0] {
             Member::Template(template) => Arc::clone(template),
-            Member::Chain(chain) => chain.entry_template(),
+            Member::Chain(chain) => {
+                twig_value::stack::ensure_sufficient_stack(|| chain.entry_template())
+            }
         }
     }
 

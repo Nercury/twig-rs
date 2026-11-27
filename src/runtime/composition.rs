@@ -162,16 +162,18 @@ pub(crate) fn yield_block(
     if let Some(parent) = get_parent(state, this, &context)? {
         let merged = this.block_table().merge(&blocks);
         let template_context = template_context.unwrap_or_else(|| Arc::clone(this));
-        return yield_block(
-            state,
-            out,
-            &parent,
-            name,
-            context,
-            merged,
-            false,
-            Some(template_context),
-        );
+        return state.up_to_parent(|state| {
+            yield_block(
+                state,
+                out,
+                &parent,
+                name,
+                context,
+                merged,
+                false,
+                Some(template_context),
+            )
+        });
     }
     if let Some(block) = isset_block(&blocks, name, state)? {
         let owner = Arc::clone(&block.template);
@@ -332,7 +334,8 @@ pub(crate) fn has_block(
         return Ok(true);
     }
     if let Some(parent) = get_parent(state, this, context)? {
-        return has_block(state, &parent, name, context, &Blocks::default());
+        return state
+            .up_to_parent(|state| has_block(state, &parent, name, context, &Blocks::default()));
     }
     Ok(false)
 }
@@ -351,11 +354,9 @@ pub(crate) fn block_names(
         .chain(this.own_block_names().cloned())
         .collect();
     if let Some(parent) = get_parent(state, this, context)? {
-        names.extend(
-            block_names(state, &parent, context, &Blocks::default())?
-                .into_iter()
-                .map(|(_, name)| name),
-        );
+        let parent_names =
+            state.up_to_parent(|state| block_names(state, &parent, context, &Blocks::default()))?;
+        names.extend(parent_names.into_iter().map(|(_, name)| name));
     }
     let mut unique: Vec<(i64, PhpString)> = Vec::new();
     for (i, name) in names.into_iter().enumerate() {

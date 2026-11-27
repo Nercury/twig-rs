@@ -35,7 +35,23 @@ enum Flow {
 ///
 /// The unit is pushed on the template stack while it runs; an exception raised by one of its instructions gets the
 /// stack as its trace, and the captures it opened are dropped (`captureOutput()` cleans its buffers).
+///
+/// Every nested call of templates goes through here (bodies, parents, blocks, macros, includes, embeds, arrow
+/// functions called by filters and functions, and host callables calling back into the environment), so the unit
+/// runs with [stack growth](twig_value::stack): the depth is bounded by the environment's `max_depth` alone.
 pub(crate) fn run_unit(
+    state: &mut VmState,
+    out: &mut Output<'_>,
+    frame: &mut Frame,
+    program: &Arc<Program>,
+    unit: UnitId,
+) -> Result<Value, Exception> {
+    twig_value::stack::ensure_sufficient_stack(|| {
+        run_unit_in_place(state, out, frame, program, unit)
+    })
+}
+
+fn run_unit_in_place(
     state: &mut VmState,
     out: &mut Output<'_>,
     frame: &mut Frame,
@@ -1768,8 +1784,8 @@ pub(crate) fn binary(
         BinaryOp::LessEqual => Value::Bool(compare::less_or_equal(left, right, diag)?),
         BinaryOp::GreaterEqual => Value::Bool(compare::greater_or_equal(left, right, diag)?),
         BinaryOp::Spaceship => Value::Int(compare::spaceship(left, right, diag)?),
-        BinaryOp::Identical => Value::Bool(compare::identical(left, right)),
-        BinaryOp::NotIdentical => Value::Bool(!compare::identical(left, right)),
+        BinaryOp::Identical => Value::Bool(compare::identical_checked(left, right)?),
+        BinaryOp::NotIdentical => Value::Bool(!compare::identical_checked(left, right)?),
         BinaryOp::Xor => Value::Bool(ops::boolean_xor(left, right, diag)?),
     })
 }
@@ -1788,8 +1804,8 @@ fn compare_op(
         BinaryOp::Greater => compare::greater(left, right, diag)?,
         BinaryOp::LessEqual => compare::less_or_equal(left, right, diag)?,
         BinaryOp::GreaterEqual => compare::greater_or_equal(left, right, diag)?,
-        BinaryOp::Identical => compare::identical(left, right),
-        BinaryOp::NotIdentical => !compare::identical(left, right),
+        BinaryOp::Identical => compare::identical_checked(left, right)?,
+        BinaryOp::NotIdentical => !compare::identical_checked(left, right)?,
         other => match binary(other, left, right, diag)? {
             Value::Bool(b) => b,
             value => convert::to_bool(&value, diag)?,

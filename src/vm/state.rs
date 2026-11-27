@@ -28,6 +28,8 @@ pub(crate) struct VmState {
     pub(crate) env: Environment,
     frames: Vec<ActiveFrame>,
     max_depth: usize,
+    /// The levels of the walks up the parents of templates under way (see [`VmState::up_to_parent`]).
+    parent_levels: usize,
     /// Emptied argument vectors of finished calls, reused by the next calls.
     arg_pool: Vec<Vec<Value>>,
     /// The emptied vectors of the frames of finished units, reused by the next units.
@@ -51,6 +53,7 @@ impl VmState {
             env,
             frames: Vec::new(),
             max_depth,
+            parent_levels: 0,
             arg_pool: Vec::new(),
             frame_pool: Vec::new(),
             escaper: None,
@@ -117,14 +120,7 @@ impl VmState {
     /// `reference/deviations.md`.
     pub(crate) fn enter(&mut self, program: &Arc<Program>, unit: UnitId) -> Result<(), Exception> {
         if self.frames.len() >= self.max_depth {
-            return Err(PhpError::new(
-                ThrowableClass::Error,
-                format!(
-                    "Maximum template call depth of {} reached (twig-rs limit).",
-                    self.max_depth
-                ),
-            )
-            .into());
+            return Err(self.depth_error());
         }
         self.frames.push(ActiveFrame {
             program: Arc::clone(program),
@@ -132,6 +128,37 @@ impl VmState {
             ip: 0,
         });
         Ok(())
+    }
+
+    /// `Maximum template call depth of %d reached (twig-rs limit).`
+    #[cold]
+    fn depth_error(&self) -> Exception {
+        PhpError::new(
+            ThrowableClass::Error,
+            format!(
+                "Maximum template call depth of {} reached (twig-rs limit).",
+                self.max_depth
+            ),
+        )
+        .into()
+    }
+
+    /// Runs `f`, a step of a walk up the parents of a template (Twig's `hasBlock()`, `getBlockNames()` and
+    /// `yieldBlock()` recurse into the parent without a new frame), one level deeper and with
+    /// [stack growth](twig_value::stack). A walk is bounded by `max_depth`, like the frames, but on its own: PHP
+    /// recurses until it runs out of memory on a cycle of parents, while a chain that can render (as many templates
+    /// as frames) is always walked.
+    pub(crate) fn up_to_parent<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, Exception>,
+    ) -> Result<T, Exception> {
+        if self.parent_levels >= self.max_depth {
+            return Err(self.depth_error());
+        }
+        self.parent_levels += 1;
+        let result = twig_value::stack::ensure_sufficient_stack(|| f(self));
+        self.parent_levels -= 1;
+        result
     }
 
     /// Leaves the current unit.

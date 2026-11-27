@@ -1223,7 +1223,10 @@ impl Environment {
             // `$this->escaper = $env->getRuntime(EscaperRuntime::class)`
             self.try_escaper_runtime()?;
         }
-        let traits = self.resolve_traits(&program, &family, &key)?;
+        // traits load templates whose constructors load their traits
+        let traits = twig_value::stack::ensure_sufficient_stack(|| {
+            self.resolve_traits(&program, &family, &key)
+        })?;
         Ok(Arc::new(Template::new(
             program,
             family,
