@@ -122,9 +122,9 @@ design). `cargo +stable test --workspace --all-features` ignores 11 tests: the t
 
 ### 6. Product
 Plan: [product.md](product.md). Remaining:
-- Release: publishing 0.2.0 needs the owner's go (the crate names on crates.io, the revived code on `master`,
-  `cargo publish` in dependency order, the CHANGELOG date, the tag); twig-iconv's publication gates twig's
-  `glibc-iconv` feature.
+- Release: publishing 0.2.0 needs the owner's go (`cargo publish` of twig and its five required sub-crates in
+  dependency order, the CHANGELOG date, the tag); the name and the `master` branch are settled; twig-iconv's
+  publication is delayed, which removes twig's `glibc-iconv` feature from the published crate.
 - Licensing: a legal review of `twig-iconv` (PHP-3.01 code inside an LGPL crate); the clean-room iconv converter of
   the default build could grow.
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering

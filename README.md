@@ -98,13 +98,13 @@ diagnostics, threads.
 
 ## Installation
 
-Version 0.2.0 is not on crates.io yet. Until it is, depend on the repository's `revive` branch:
+Version 0.2.0 is not on crates.io yet. Until it is, depend on the repository:
 
 ```toml
 [dependencies]
-twig = { git = "https://github.com/Nercury/twig-rs", branch = "revive" }
+twig = { git = "https://github.com/Nercury/twig-rs" }
 # or, with `twig::to_context` and `twig::to_value` for data that implements serde's `Serialize`:
-# twig = { git = "https://github.com/Nercury/twig-rs", branch = "revive", features = ["serde"] }
+# twig = { git = "https://github.com/Nercury/twig-rs", features = ["serde"] }
 ```
 
 Once published, this becomes `twig = "0.2"` (`features = ["serde"]` as above). Changes between versions are listed
@@ -127,7 +127,7 @@ The `glibc-iconv` feature adds the other charsets (ISO-2022-CN, ISO-2022-JP-3, U
 double-byte codepages, ...) through the `twig-iconv` crate:
 
 ```toml
-twig = { git = "https://github.com/Nercury/twig-rs", branch = "revive", features = ["glibc-iconv"] }
+twig = { git = "https://github.com/Nercury/twig-rs", features = ["glibc-iconv"] }
 ```
 
 `twig-iconv` reproduces glibc's iconv by following glibc's sources, so it is licensed under the **GNU LGPL 2.1 or
