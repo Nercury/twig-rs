@@ -474,3 +474,94 @@ fn discarded_parts_restore_the_parser_state() {
         );
     }
 }
+
+/// The block table of a trait while `use` renames its blocks is a PHP array (`$b["alias"] = $b["name"];
+/// unset($b["name"]);`): an alias to its own name removes the block, an alias onto another block replaces it in
+/// place, and the renamed blocks and the traits' blocks are found by name. The outputs and errors are the oracle's
+/// (Twig 3.31.1).
+#[test]
+fn trait_block_tables_follow_php_arrays() {
+    use twig::Environment;
+    use twig::loader::ArrayLoader;
+    use twig::value::Array;
+
+    let t = (
+        "t.twig",
+        "{% block a %}A{% endblock %}{% block b %}B{% endblock %}",
+    );
+    /// Id, templates, output or error.
+    type Case<'a> = (
+        &'a str,
+        Vec<(&'a str, &'a str)>,
+        std::result::Result<&'a str, &'a str>,
+    );
+    let cases: [Case; 5] = [
+        (
+            "same",
+            vec![
+                (
+                    "index.twig",
+                    "{% use 't.twig' with a as a %}{{ block('a') is defined ? 1 : 0 }}{{ block('b') }}",
+                ),
+                t,
+            ],
+            Ok("0B"),
+        ),
+        (
+            "onto",
+            vec![
+                (
+                    "index.twig",
+                    "{% use 't.twig' with a as b %}[{{ block('b') }}]{{ block('a') is defined ? 1 : 0 }}",
+                ),
+                t,
+            ],
+            Ok("[A]0"),
+        ),
+        (
+            "swap",
+            vec![
+                (
+                    "index.twig",
+                    "{% use 't.twig' with a as b, b as a %}[{{ block('a') }}|{{ block('b') }}]",
+                ),
+                t,
+            ],
+            Err(
+                "Block \"b\" on template \"index.twig\" does not exist in \"index.twig\" at line 1.",
+            ),
+        ),
+        (
+            "two",
+            vec![
+                (
+                    "index.twig",
+                    "{% use 't.twig' with a as x %}{% use 'u.twig' %}{% block a %}<{{ parent() }}>{% endblock %}{% block x %}({{ parent() }}){% endblock %}",
+                ),
+                t,
+                (
+                    "u.twig",
+                    "{% block a %}UA{% endblock %}{% block c %}C{% endblock %}",
+                ),
+            ],
+            Ok("<UA>(A)"),
+        ),
+        (
+            "missing",
+            vec![("index.twig", "{% use 't.twig' with z as y %}"), t],
+            Err("Block \"z\" is not defined in trait \"t.twig\" in \"index.twig\" at line 1."),
+        ),
+    ];
+    for (id, templates, expected) in cases {
+        let env = Environment::new(ArrayLoader::new(
+            templates
+                .iter()
+                .map(|(n, c)| (n.to_string(), c.to_string())),
+        ));
+        match (expected, env.render("index.twig", Array::new())) {
+            (Ok(expected), Ok(actual)) => assert_eq!(actual, expected, "{id}"),
+            (Err(expected), Err(actual)) => assert_eq!(actual.to_string(), expected, "{id}"),
+            (_, result) => panic!("{id}: {result:?}"),
+        }
+    }
+}

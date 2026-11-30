@@ -13,6 +13,7 @@ use twig_value::object::ClassRef;
 use twig_value::{Array, Diagnostic, Level, PhpError, PhpResult, PhpString, ThrowableClass, Value};
 
 use super::constants::Constants;
+use super::named_table::NamedTable;
 use super::regex::PcreRegexValidator;
 use super::runtime_loader::RuntimeLoader;
 use super::sandbox::{SandboxExtension, SecurityChecker, ensure_traits_allowed};
@@ -402,27 +403,53 @@ impl crate::source::PathResolver for TemplatePath {
     }
 }
 
-/// The block table of a trait while the constructor works on it (`$_trait_N_blocks`, a PHP array).
-struct TraitBlocks(Vec<(PhpString, BlockRef)>);
+/// The block table of a trait while the constructor works on it (`$_trait_N_blocks`, a PHP array): entries in order,
+/// an unset entry leaving a hole, found by name in constant time.
+#[derive(Default)]
+struct TraitBlocks {
+    entries: Vec<Option<(PhpString, BlockRef)>>,
+    positions: HashMap<PhpString, usize, foldhash::fast::RandomState>,
+}
 
 impl TraitBlocks {
-    fn position(&self, name: &[u8]) -> Option<usize> {
-        self.0.iter().position(|(key, _)| key.as_bytes() == name)
+    /// `$blocks[$name]`.
+    fn get(&self, name: &[u8]) -> Option<&BlockRef> {
+        let position = *self.positions.get(name)?;
+        self.entries[position].as_ref().map(|(_, block)| block)
     }
 
     /// `$blocks[$name] = $block`: replaced in place, or appended.
     fn set(&mut self, name: PhpString, block: BlockRef) {
-        match self.position(name.as_bytes()) {
-            Some(i) => self.0[i].1 = block,
-            None => self.0.push((name, block)),
+        match self.positions.get(name.as_bytes()) {
+            Some(&position) => {
+                if let Some(entry) = &mut self.entries[position] {
+                    entry.1 = block;
+                }
+            }
+            None => {
+                self.positions.insert(name.clone(), self.entries.len());
+                self.entries.push(Some((name, block)));
+            }
+        }
+    }
+
+    /// `unset($blocks[$name])`.
+    fn unset(&mut self, name: &[u8]) {
+        if let Some(position) = self.positions.remove(name) {
+            self.entries[position] = None;
         }
     }
 
     /// `array_merge($this, $other)`.
     fn merge(&mut self, other: TraitBlocks) {
-        for (name, block) in other.0 {
+        for (name, block) in other.into_entries() {
             self.set(name, block);
         }
+    }
+
+    /// The entries in order.
+    fn into_entries(self) -> impl Iterator<Item = (PhpString, BlockRef)> {
+        self.entries.into_iter().flatten()
     }
 }
 
@@ -1253,13 +1280,13 @@ impl Environment {
     ) -> Result<Traits> {
         let mut traits = Traits {
             blocks: Vec::new(),
-            aliases: Vec::new(),
+            aliases: NamedTable::default(),
         };
         if program.traits().is_empty() {
             return Ok(traits);
         }
         ensure_traits_allowed(self, program)?;
-        let mut all = TraitBlocks(Vec::new());
+        let mut all = TraitBlocks::default();
         for definition in program.traits() {
             let template_name = match &definition.template {
                 Value::String(name) => name.clone(),
@@ -1276,18 +1303,14 @@ impl Environment {
                 .with_source(program.source().clone()));
             }
             let table = template.block_table();
-            let mut blocks = TraitBlocks(
-                table
-                    .names()
-                    .filter_map(|name| {
-                        table
-                            .get(name.as_bytes())
-                            .map(|block| (name.clone(), block.clone()))
-                    })
-                    .collect(),
-            );
+            let mut blocks = TraitBlocks::default();
+            for name in table.names() {
+                if let Some(block) = table.get(name.as_bytes()) {
+                    blocks.set(name.clone(), block.clone());
+                }
+            }
             for (name, alias) in &definition.targets {
-                let Some(position) = blocks.position(name) else {
+                let Some(block) = blocks.get(name).cloned() else {
                     return Err(Error::runtime(format!(
                         "Block \"{}\" is not defined in trait \"{}\".",
                         String::from_utf8_lossy(name),
@@ -1301,20 +1324,13 @@ impl Environment {
                     Value::String(alias) => alias.clone(),
                     other => PhpString::from(format!("{other:?}")),
                 };
-                let block = blocks.0[position].1.clone();
                 blocks.set(alias.clone(), block);
-                if let Some(position) = blocks.position(name) {
-                    blocks.0.remove(position);
-                }
-                let original = PhpString::from(name.as_slice());
-                match traits.aliases.iter_mut().find(|(key, _)| *key == alias) {
-                    Some(entry) => entry.1 = original,
-                    None => traits.aliases.push((alias, original)),
-                }
+                blocks.unset(name);
+                traits.aliases.set(alias, PhpString::from(name.as_slice()));
             }
             all.merge(blocks);
         }
-        traits.blocks = all.0;
+        traits.blocks = all.into_entries().collect();
         Ok(traits)
     }
 

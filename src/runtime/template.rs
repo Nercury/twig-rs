@@ -107,7 +107,7 @@ pub(crate) struct Traits {
     /// `$this->traits`.
     pub(crate) blocks: Vec<(PhpString, BlockRef)>,
     /// `$this->traitAliases`.
-    pub(crate) aliases: Vec<(PhpString, PhpString)>,
+    pub(crate) aliases: NamedTable<PhpString>,
 }
 
 /// A loaded template: the compiled [`Program`] plus the per-instance state Twig keeps on a template object.
@@ -125,8 +125,8 @@ pub struct Template {
     env_id: usize,
     macros: Mutex<Array>,
     parent: Mutex<ParentSlot>,
-    traits: Vec<(PhpString, BlockRef)>,
-    trait_aliases: Vec<(PhpString, PhpString)>,
+    traits: NamedTable<BlockRef>,
+    trait_aliases: NamedTable<PhpString>,
     blocks: NamedTable<BlockSlot>,
     /// `$this->macroNamespace` (`getMacroNamespace()`), made on first use.
     macro_namespace: OnceLock<Value>,
@@ -201,7 +201,7 @@ impl Template {
             env_id,
             macros: Mutex::new(Array::new()),
             parent: Mutex::new(parent),
-            traits: traits.blocks,
+            traits: NamedTable::from_vec(traits.blocks),
             trait_aliases: traits.aliases,
             blocks,
             macro_namespace: OnceLock::new(),
@@ -304,18 +304,12 @@ impl Template {
 
     /// `$this->traits[$name]`.
     pub(crate) fn trait_block(&self, name: &[u8]) -> Option<&BlockRef> {
-        self.traits
-            .iter()
-            .find(|(key, _)| key.as_bytes() == name)
-            .map(|(_, block)| block)
+        self.traits.get(name)
     }
 
     /// `$this->traitAliases[$name]`.
     pub(crate) fn trait_alias(&self, name: &[u8]) -> Option<&PhpString> {
-        self.trait_aliases
-            .iter()
-            .find(|(key, _)| key.as_bytes() == name)
-            .map(|(_, original)| original)
+        self.trait_aliases.get(name)
     }
 }
 
