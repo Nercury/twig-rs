@@ -1206,3 +1206,102 @@ pub(crate) fn generated_parse_error(node: &crate::ast::Node) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn concat(left: Expr, right: Expr) -> Expr {
+        Expr::binary(BinaryOp::Concat, left, right, 1).unwrap()
+    }
+
+    /// The levels of a chain of `.` from its first operand, left to right.
+    fn levels(chain: &Expr) -> Vec<&Expr> {
+        let mut levels = vec![chain];
+        let mut node = chain;
+        while let ExprKind::Binary(binary) = &node.kind
+            && binary.op == BinaryOp::Concat
+        {
+            levels.push(&binary.left);
+            node = &binary.left;
+        }
+        levels.reverse();
+        levels
+    }
+
+    fn string(value: Option<Value>) -> Option<String> {
+        value.map(|value| match value {
+            Value::String(s) => s.to_string_lossy().into_owned(),
+            other => panic!("not a string: {other:?}"),
+        })
+    }
+
+    /// Every level of a chain folds to what its own `.` makes of its operands, whichever level is asked first: the
+    /// conversions of each operand, nothing from an array operand up, nothing above an operand that does not fold.
+    #[test]
+    fn folds_every_level_of_a_chain_of_concatenations() {
+        let operands = || {
+            vec![
+                Expr::constant("a", 1),
+                Expr::constant(1, 1),
+                Expr::constant(true, 1),
+                Expr::constant(ConstantValue::Null, 1),
+                Expr::constant(ConstantValue::Float(1.5), 1),
+                Expr::constant(false, 1),
+                Expr::constant("b".repeat(300).as_str(), 1),
+                Expr::constant("c", 1),
+            ]
+        };
+        let make_chain = |operands: Vec<Expr>| {
+            let mut operands = operands.into_iter();
+            let first = operands.next().unwrap();
+            operands.fold(first, concat)
+        };
+        let b = "b".repeat(300);
+        let parts = ["a", "1", "1", "", "1.5", "", b.as_str(), "c"];
+        let expected: Vec<String> = (0..parts.len()).map(|i| parts[..=i].concat()).collect();
+        for top_first in [true, false] {
+            let chain = make_chain(operands());
+            let model = PhpModel::new(false);
+            let mut order: Vec<(usize, &Expr)> = levels(&chain).into_iter().enumerate().collect();
+            if top_first {
+                order.reverse();
+            }
+            for (i, level) in order {
+                assert_eq!(string(model.eval_const(level)).as_ref(), Some(&expected[i]));
+                assert_eq!(
+                    string(model.compile_const(level)).as_ref(),
+                    Some(&expected[i])
+                );
+            }
+        }
+
+        // an array operand: its level and the levels above fold to nothing
+        let mut with_array = operands();
+        with_array[3] = Expr::array(1);
+        let chain = make_chain(with_array);
+        let model = PhpModel::new(false);
+        assert_eq!(model.compile_const(&chain), None);
+        let chain_levels = levels(&chain);
+        assert_eq!(
+            string(model.compile_const(chain_levels[2])).as_deref(),
+            Some("a11")
+        );
+        assert_eq!(model.compile_const(chain_levels[3]), None);
+        assert_eq!(model.compile_const(chain_levels[7]), None);
+        assert!(!model.const_array_operand(chain_levels[3], false));
+        let ExprKind::Binary(level) = &chain_levels[3].kind else {
+            unreachable!()
+        };
+        assert!(model.const_array_operand(&level.right, false));
+
+        // an operand that does not fold
+        let mut with_variable = operands();
+        with_variable[0] = Expr::context_variable("x", 1);
+        let chain = make_chain(with_variable);
+        let model = PhpModel::new(false);
+        for level in levels(&chain) {
+            assert_eq!(model.eval_const(level), None);
+        }
+    }
+}
