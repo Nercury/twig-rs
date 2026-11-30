@@ -336,3 +336,141 @@ fn apply_without_a_filter_expression_parser_is_a_php_error() {
         );
     }
 }
+
+/// What a discarded part (a `guard` whose callable does not exist, or its `else` when it does) registers is discarded
+/// with it: macros (a replaced one comes back), blocks, imports, the parent, traits, embedded templates (whose index
+/// keeps counting) and local scopes, nested parts included. The outputs, errors and deprecations are the oracle's
+/// (Twig 3.31.1).
+#[test]
+fn discarded_parts_restore_the_parser_state() {
+    /// Id, templates, output or error, how many redefinitions of a macro are reported.
+    type Case<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        std::result::Result<&'a str, &'a str>,
+        usize,
+    );
+    use twig::loader::ArrayLoader;
+    use twig::runtime::DiagnosticsPolicy;
+    use twig::value::Array;
+    use twig::{Environment, EnvironmentOptions};
+
+    let redefined = "Deprecated: Since twig/twig 3.29: Defining the macro \"m\" more than once in \"index.twig\" is deprecated and will throw a SyntaxError in Twig 4.0";
+    let cases: [Case; 9] = [
+        (
+            "macro",
+            &[(
+                "index.twig",
+                "{% macro m() %}A{% endmacro %}{% guard function nope %}{% macro m() %}B{% endmacro %}{% macro n() %}N{% endmacro %}{% endguard %}{{ _self.m() }}{{ _self.n is defined ? 1 : 0 }}",
+            )],
+            Ok("A0"),
+            1,
+        ),
+        (
+            "block",
+            &[(
+                "index.twig",
+                "{% guard function nope %}{% block b %}X{% endblock %}{% endguard %}{% block b %}Y{% endblock %}",
+            )],
+            Ok("Y"),
+            0,
+        ),
+        (
+            "import",
+            &[(
+                "index.twig",
+                "{% macro m() %}M{% endmacro %}{% guard function nope %}{% import _self as foo %}{% from _self import m as bar %}{% endguard %}{% import _self as foo %}{{ foo.m() }}{{ bar is defined ? 1 : 0 }}",
+            )],
+            Ok("M0"),
+            0,
+        ),
+        (
+            "extends",
+            &[
+                (
+                    "index.twig",
+                    "{% guard function nope %}{% extends 'x.twig' %}{% endguard %}body",
+                ),
+                ("x.twig", "X"),
+            ],
+            Ok("body"),
+            0,
+        ),
+        (
+            "embed",
+            &[
+                (
+                    "index.twig",
+                    "{% guard function nope %}{% embed 'e.twig' %}{% endembed %}{% endguard %}{% embed 'e.twig' %}{% block c %}C{% endblock %}{% endembed %}",
+                ),
+                ("e.twig", "e{% block c %}{% endblock %}"),
+            ],
+            Ok("eC"),
+            0,
+        ),
+        (
+            "scopes",
+            &[(
+                "index.twig",
+                "{% macro m() %}M{% endmacro %}{% guard function nope %}{% macro z() %}{% import _self as q %}{{ q.m() }}{% endmacro %}{% guard filter nope %}{% macro y() %}{% endmacro %}{% endguard %}{% endguard %}{% import _self as q %}{{ q.m() }}{{ _self.z is defined ? 1 : 0 }}",
+            )],
+            Ok("M0"),
+            0,
+        ),
+        (
+            "else",
+            &[(
+                "index.twig",
+                "{% macro m() %}A{% endmacro %}{% guard function upper %}U{% else %}{% macro m() %}B{% endmacro %}{% block k %}K{% endblock %}{% endguard %}{{ _self.m() }}{% block k %}L{% endblock %}",
+            )],
+            Err("The block 'k' has already been defined line 1 in \"index.twig\" at line 1."),
+            1,
+        ),
+        (
+            "use",
+            &[
+                (
+                    "index.twig",
+                    "{% guard function nope %}{% use 't.twig' %}{% endguard %}{% block a %}A{% endblock %}",
+                ),
+                ("t.twig", "{% block a %}T{% endblock %}"),
+            ],
+            Ok("A"),
+            0,
+        ),
+        (
+            "nested",
+            &[(
+                "index.twig",
+                "{% macro m() %}0{% endmacro %}{% guard function nope %}{% macro m() %}1{% endmacro %}{% guard function nope2 %}{% macro m() %}2{% endmacro %}{% endguard %}{% macro m() %}3{% endmacro %}{% endguard %}{{ _self.m() }}",
+            )],
+            Ok("0"),
+            3,
+        ),
+    ];
+    for (id, templates, expected, redefinitions) in cases {
+        let env = Environment::with_options(
+            ArrayLoader::new(
+                templates
+                    .iter()
+                    .map(|(n, c)| (n.to_string(), c.to_string())),
+            ),
+            EnvironmentOptions {
+                diagnostics: DiagnosticsPolicy::Collect,
+                ..Default::default()
+            },
+        );
+        let result = env.render("index.twig", Array::new());
+        match (expected, result) {
+            (Ok(expected), Ok(actual)) => assert_eq!(actual, expected, "{id}"),
+            (Err(expected), Err(actual)) => assert_eq!(actual.to_string(), expected, "{id}"),
+            (_, result) => panic!("{id}: {result:?}"),
+        }
+        let notices: Vec<String> = env.take_notices().iter().map(ToString::to_string).collect();
+        assert_eq!(notices.len(), redefinitions, "{id}: {notices:?}");
+        assert!(
+            notices.iter().all(|n| n.starts_with(redefined)),
+            "{id}: {notices:?}"
+        );
+    }
+}

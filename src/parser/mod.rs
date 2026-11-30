@@ -107,6 +107,42 @@ struct ParseState {
     imported_symbols: Vec<ImportScope>,
     traits: Vec<Node>,
     embedded_templates: Vec<Node>,
+    /// How many discarded parts are being parsed ([`Parser::subparse_ignore_unknown_twig_callables`]); while there
+    /// is one, the changes to `macros` and `imported_symbols` are logged in `undo`.
+    discarding: usize,
+    /// How to undo the changes to `macros` and `imported_symbols` made since the discarded parts being parsed
+    /// started, in order.
+    undo: Vec<Undo>,
+}
+
+/// A change to the state of the parser, as [`ParseState::undo`] logs it: what undoes it.
+#[derive(Clone)]
+enum Undo {
+    /// A macro replaced another of the same name: the replaced one.
+    Macro(Vec<u8>, Node),
+    /// A symbol was imported into the innermost scope: what it replaced there.
+    Symbol((String, Vec<u8>), Option<ImportedSymbol>),
+    /// A local scope was pushed.
+    PushScope,
+    /// The innermost scope was popped.
+    PopScope(ImportScope),
+}
+
+/// The state of the parser where a discarded part starts: what Twig's `subparseIgnoreUnknownTwigCallables()` saves
+/// (`$this->parent`, `$this->blocks`, ...) to restore it afterwards. Twig's copy-on-write arrays make the copy cheap;
+/// here the parser's state only grows during the part (blocks, traits, embedded templates and documentation targets
+/// are appended, a parent is only set when there is none) except for the macros and the imported symbols, whose
+/// changes are logged, so the state is restored by cutting it back and undoing the logged changes instead of
+/// keeping a copy of every block, macro and embedded template parsed so far for every discarded part that encloses
+/// another.
+struct Checkpoint {
+    has_parent: bool,
+    blocks: usize,
+    documentation_targets: usize,
+    macros: usize,
+    traits: usize,
+    embedded_templates: usize,
+    undo: usize,
 }
 
 impl ParseState {
@@ -114,6 +150,66 @@ impl ParseState {
         ParseState {
             imported_symbols: vec![ImportScope::new()],
             ..Default::default()
+        }
+    }
+
+    fn checkpoint(&mut self) -> Checkpoint {
+        self.discarding += 1;
+        Checkpoint {
+            has_parent: self.parent.is_some(),
+            blocks: self.blocks.len(),
+            documentation_targets: self.documentation_targets.len(),
+            macros: self.macros.len(),
+            traits: self.traits.len(),
+            embedded_templates: self.embedded_templates.len(),
+            undo: self.undo.len(),
+        }
+    }
+
+    fn restore(&mut self, checkpoint: Checkpoint) {
+        while self.undo.len() > checkpoint.undo {
+            match self.undo.pop() {
+                Some(Undo::Macro(name, previous)) => {
+                    self.macros.set(NodeKey::Name(name), previous);
+                }
+                Some(Undo::Symbol(key, previous)) => {
+                    if let Some(scope) = self.imported_symbols.first_mut() {
+                        match previous {
+                            Some(previous) => {
+                                scope.insert(key, previous);
+                            }
+                            None => {
+                                scope.remove(&key);
+                            }
+                        }
+                    }
+                }
+                Some(Undo::PushScope) => {
+                    if !self.imported_symbols.is_empty() {
+                        self.imported_symbols.remove(0);
+                    }
+                }
+                Some(Undo::PopScope(scope)) => self.imported_symbols.insert(0, scope),
+                None => {}
+            }
+        }
+        if !checkpoint.has_parent {
+            self.parent = None;
+        }
+        self.blocks.truncate(checkpoint.blocks);
+        self.documentation_targets
+            .truncate(checkpoint.documentation_targets);
+        self.macros.truncate(checkpoint.macros);
+        self.traits.truncate(checkpoint.traits);
+        self.embedded_templates
+            .truncate(checkpoint.embedded_templates);
+        self.discarding -= 1;
+    }
+
+    /// Logs how to undo a change while a discarded part is parsed.
+    fn log(&mut self, undo: impl FnOnce() -> Undo) {
+        if self.discarding > 0 {
+            self.undo.push(undo());
         }
     }
 }
@@ -394,27 +490,11 @@ impl<'a> Parser<'a> {
         drop_needle: bool,
     ) -> Result<()> {
         let previous = self.ignore_unknown_twig_callables;
-        let saved = (
-            self.state.parent.clone(),
-            self.state.blocks.clone(),
-            self.state.documentation_targets.clone(),
-            self.state.macros.clone(),
-            self.state.imported_symbols.clone(),
-            self.state.traits.clone(),
-            self.state.embedded_templates.clone(),
-        );
+        let checkpoint = self.state.checkpoint();
         self.ignore_unknown_twig_callables = true;
         let result = self.subparse(test, drop_needle);
         self.ignore_unknown_twig_callables = previous;
-        (
-            self.state.parent,
-            self.state.blocks,
-            self.state.documentation_targets,
-            self.state.macros,
-            self.state.imported_symbols,
-            self.state.traits,
-            self.state.embedded_templates,
-        ) = saved;
+        self.state.restore(checkpoint);
         result.map(|_| ())
     }
 
@@ -715,7 +795,9 @@ impl<'a> Parser<'a> {
             );
             self.report_deprecation(Deprecation::twig("3.29", message));
         }
-        self.state.macros.set(key, node);
+        if let Some(previous) = self.state.macros.replace(key, node) {
+            self.state.log(|| Undo::Macro(name, previous));
+        }
     }
 
     /// Twig: `Parser::addTrait()`.
@@ -743,10 +825,9 @@ impl<'a> Parser<'a> {
         node: Option<Expr>,
     ) {
         if let Some(scope) = self.state.imported_symbols.first_mut() {
-            scope.insert(
-                (symbol_type.to_owned(), alias),
-                ImportedSymbol { name, node },
-            );
+            let key = (symbol_type.to_owned(), alias);
+            let previous = scope.insert(key.clone(), ImportedSymbol { name, node });
+            self.state.log(|| Undo::Symbol(key, previous));
         }
     }
 
@@ -773,12 +854,14 @@ impl<'a> Parser<'a> {
     /// Twig: `Parser::pushLocalScope()`.
     pub fn push_local_scope(&mut self) {
         self.state.imported_symbols.insert(0, ImportScope::new());
+        self.state.log(|| Undo::PushScope);
     }
 
     /// Twig: `Parser::popLocalScope()`.
     pub fn pop_local_scope(&mut self) {
         if !self.state.imported_symbols.is_empty() {
-            self.state.imported_symbols.remove(0);
+            let scope = self.state.imported_symbols.remove(0);
+            self.state.log(|| Undo::PopScope(scope));
         }
     }
 

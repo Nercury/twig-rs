@@ -232,9 +232,13 @@ impl Nodes {
 
     /// Sets the child with the given key, replacing an existing one in place (`setNode()`).
     pub fn set(&mut self, key: NodeKey, node: Node) {
+        self.replace(key, node);
+    }
+
+    /// [`set`](Self::set), giving back the child it replaced.
+    pub fn replace(&mut self, key: NodeKey, node: Node) -> Option<Node> {
         if let Some(position) = self.position(&key) {
-            self.entries[position].1 = node;
-            return;
+            return Some(std::mem::replace(&mut self.entries[position].1, node));
         }
         match &key {
             NodeKey::Index(i) => self.next_index = self.next_index.max(i.saturating_add(1)),
@@ -248,6 +252,7 @@ impl Nodes {
         if self.names.is_none() && self.entries.len() > NAME_INDEX_MIN {
             self.index_names();
         }
+        None
     }
 
     /// The child with the given key (`getNode()`).
@@ -269,10 +274,24 @@ impl Nodes {
         Some(removed)
     }
 
-    /// Keeps the first `len` children and drops the others (keys are kept).
+    /// Keeps the first `len` children and drops the others (keys are kept), in time proportional to the number
+    /// dropped.
     pub fn truncate(&mut self, len: usize) {
-        if len < self.entries.len() {
-            self.entries.truncate(len);
+        if len >= self.entries.len() {
+            return;
+        }
+        let mut greatest_dropped = false;
+        for (key, _) in self.entries.drain(len..) {
+            match key {
+                NodeKey::Index(i) => greatest_dropped |= i.saturating_add(1) == self.next_index,
+                NodeKey::Name(name) => {
+                    if let Some(names) = &mut self.names {
+                        names.remove(&name);
+                    }
+                }
+            }
+        }
+        if greatest_dropped {
             self.after_removal();
         }
     }
