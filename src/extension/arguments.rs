@@ -23,6 +23,57 @@ pub struct CallableArgumentsExtractor<'a> {
     strip_input: bool,
 }
 
+/// What `extractArguments()` binds: an argument node as written, a default value it adds (a new
+/// `ConstantExpression`), or the `ArrayExpression` it makes of the other arguments of a variadic callable. `N` is how
+/// the argument nodes are held: borrowed from the call (`&Expr`), so that the code generator compiles the nodes
+/// themselves as Twig does instead of copies, or owned (`Expr`) when the call node is taken apart.
+pub(crate) enum Bound<N> {
+    /// An argument node.
+    Argument(N),
+    /// A default value.
+    Default(Expr),
+    /// The variadic arguments.
+    Variadic(VariadicArguments<N>),
+}
+
+/// The `ArrayExpression` of the arguments of a variadic callable that no parameter takes: its elements (the key Twig
+/// gives a named argument, the argument node) and whether the PHP callable is variadic (`...$args`) rather than
+/// taking an `array $args = []`.
+pub(crate) struct VariadicArguments<N> {
+    elements: Vec<(Option<Expr>, N)>,
+    php_variadic: bool,
+    line: i64,
+}
+
+impl<N> VariadicArguments<N> {
+    /// The `ArrayExpression` itself, of the argument nodes `node` makes of each element.
+    pub(crate) fn into_array(self, mut node: impl FnMut(N) -> Expr) -> Expr {
+        let mut array = ArrayExpr::new();
+        array.variadic = self.php_variadic;
+        for (key, value) in self.elements {
+            array.add_element(node(value), key);
+        }
+        array.into_expr(self.line)
+    }
+}
+
+/// An argument node as the extractor holds it ([`Bound`]).
+trait ArgumentNode {
+    fn node(&self) -> &Expr;
+}
+
+impl ArgumentNode for Expr {
+    fn node(&self) -> &Expr {
+        self
+    }
+}
+
+impl ArgumentNode for &Expr {
+    fn node(&self) -> &Expr {
+        self
+    }
+}
+
 /// A PHP-normalised argument key: `strtolower(str_replace('_', '', $name))` for names, the int for positions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Normalized {
@@ -82,26 +133,82 @@ impl<'a> CallableArgumentsExtractor<'a> {
         arguments: &Arguments,
         deprecations: &mut dyn DeprecationSink,
     ) -> Result<Vec<Expr>> {
+        Ok(self
+            .bind_arguments(arguments, deprecations)?
+            .into_iter()
+            .map(|bound| match bound {
+                Bound::Argument(node) => node.clone(),
+                Bound::Default(value) => value,
+                Bound::Variadic(variadic) => variadic.into_array(Expr::clone),
+            })
+            .collect())
+    }
+
+    /// [`extract_arguments`](Self::extract_arguments) of arguments the caller gives away: the argument nodes are
+    /// moved into the result instead of copied.
+    ///
+    /// # Errors
+    ///
+    /// As [`extract_arguments`](Self::extract_arguments).
+    pub fn extract_owned_arguments(
+        &self,
+        arguments: Arguments,
+        deprecations: &mut dyn DeprecationSink,
+    ) -> Result<Vec<Expr>> {
+        Ok(self
+            .bind(arguments.into_entries().into_iter(), deprecations)?
+            .into_iter()
+            .map(|bound| match bound {
+                Bound::Argument(node) | Bound::Default(node) => node,
+                Bound::Variadic(variadic) => variadic.into_array(|node| node),
+            })
+            .collect())
+    }
+
+    /// [`extract_arguments`](Self::extract_arguments) with the argument nodes borrowed from `arguments`.
+    ///
+    /// # Errors
+    ///
+    /// As [`extract_arguments`](Self::extract_arguments).
+    pub(crate) fn bind_arguments<'n>(
+        &self,
+        arguments: &'n Arguments,
+        deprecations: &mut dyn DeprecationSink,
+    ) -> Result<Vec<Bound<&'n Expr>>> {
+        self.bind(
+            arguments
+                .entries()
+                .iter()
+                .map(|(key, node)| (key.clone(), node)),
+            deprecations,
+        )
+    }
+
+    fn bind<N: ArgumentNode>(
+        &self,
+        arguments: impl ExactSizeIterator<Item = (ArgumentKey, N)>,
+        deprecations: &mut dyn DeprecationSink,
+    ) -> Result<Vec<Bound<N>>> {
         let callable_type = self.callable.callable_type().as_str();
         let callable_name = Lossy(self.callable.name());
-        let mut extracted: Vec<(Normalized, Expr)> = Vec::with_capacity(arguments.len());
+        let mut extracted: Vec<(Normalized, N)> = Vec::with_capacity(arguments.len());
         let mut name_map: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         // `$extracted[$name] = $node`: where each normalised name is in `extracted`. The int keys of `Arguments` are
         // distinct and come before every name, so only names can repeat (`foo_bar` and `fooBar`), and a lookup in
         // this index stands for PHP's hash lookup instead of a scan of every argument.
         let mut named_at: HashMap<Vec<u8>, usize> = HashMap::new();
         let mut named = false;
-        for (key, node) in arguments.entries() {
+        for (key, node) in arguments {
             match key {
                 ArgumentKey::Name(name) => {
                     named = true;
-                    let normalized = normalize_name(name);
-                    set_name(&mut name_map, normalized.clone(), name.clone());
+                    let normalized = normalize_name(&name);
+                    set_name(&mut name_map, normalized.clone(), name);
                     match named_at.get(&normalized) {
-                        Some(&at) => extracted[at].1 = node.clone(),
+                        Some(&at) => extracted[at].1 = node,
                         None => {
                             named_at.insert(normalized.clone(), extracted.len());
-                            extracted.push((Normalized::Name(normalized), node.clone()));
+                            extracted.push((Normalized::Name(normalized), node));
                         }
                     }
                 }
@@ -111,7 +218,7 @@ impl<'a> CallableArgumentsExtractor<'a> {
                             "Positional arguments cannot be used after named arguments for {callable_type} \"{callable_name}\"."
                         )));
                     }
-                    extracted.push((Normalized::Index(*i), node.clone()));
+                    extracted.push((Normalized::Index(i), node));
                 }
             }
         }
@@ -137,14 +244,17 @@ impl<'a> CallableArgumentsExtractor<'a> {
                     to_snake_case(name)
                 )));
             }
-            return Ok(extracted.into_iter().map(|(_, node)| node).collect());
+            return Ok(extracted
+                .into_iter()
+                .map(|(_, node)| Bound::Argument(node))
+                .collect());
         }
 
         let (parameters, is_php_variadic) = self.callable_parameters()?;
-        let mut result: Vec<Expr> = Vec::new();
+        let mut result: Vec<Bound<N>> = Vec::new();
         let mut parameter_names: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
-        let mut optional: Vec<Expr> = Vec::new();
+        let mut optional: Vec<Bound<N>> = Vec::new();
         let mut pos: i64 = 0;
         for parameter in &parameters {
             let mut parameter_name = parameter.name.clone();
@@ -175,13 +285,13 @@ impl<'a> CallableArgumentsExtractor<'a> {
                     )));
                 }
                 result.append(&mut optional);
-                result.push(value);
+                result.push(Bound::Argument(value));
             } else if let Some(value) = take(&mut extracted, &Normalized::Index(pos)) {
                 result.append(&mut optional);
-                result.push(value);
+                result.push(Bound::Argument(value));
                 pos += 1;
             } else if let Some(default) = parameter.default_value() {
-                optional.push(Expr::constant(default.clone(), self.line));
+                optional.push(Bound::Default(Expr::constant(default.clone(), self.line)));
             } else if parameter.is_optional() {
                 if extracted.is_empty() {
                     break;
@@ -196,11 +306,14 @@ impl<'a> CallableArgumentsExtractor<'a> {
         }
 
         if self.callable.is_variadic() {
-            let mut arbitrary = ArrayExpr::new();
-            arbitrary.variadic = is_php_variadic;
+            let mut arbitrary = VariadicArguments {
+                elements: Vec::new(),
+                php_variadic: is_php_variadic,
+                line: self.line,
+            };
             for (key, value) in std::mem::take(&mut extracted) {
                 match key {
-                    Normalized::Index(_) => arbitrary.add_element(value, None),
+                    Normalized::Index(_) => arbitrary.elements.push((None, value)),
                     Normalized::Name(normalized) => {
                         let original = name_map
                             .iter()
@@ -219,19 +332,19 @@ impl<'a> CallableArgumentsExtractor<'a> {
                                 ),
                             ));
                         }
-                        arbitrary.add_element(
-                            value,
+                        arbitrary.elements.push((
                             Some(Expr::constant(
                                 ConstantValue::String(snake.into_bytes()),
                                 self.line,
                             )),
-                        );
+                            value,
+                        ));
                     }
                 }
             }
             if !arbitrary.elements.is_empty() {
                 result.append(&mut optional);
-                result.push(arbitrary.into_expr(self.line));
+                result.push(Bound::Variadic(arbitrary));
             }
         }
 
@@ -244,7 +357,7 @@ impl<'a> CallableArgumentsExtractor<'a> {
                 })
                 .collect();
             let list: Vec<String> = parameter_names.iter().map(|n| to_snake_case(n)).collect();
-            let first = &extracted[0].1;
+            let first = extracted[0].1.node();
             let mut error = Error::syntax(format!(
                 "Unknown argument{} \"{}\" for {callable_type} \"{callable_name}({})\".",
                 if unknown.len() > 1 { "s" } else { "" },
@@ -322,12 +435,12 @@ fn set_name(map: &mut Vec<(Vec<u8>, Vec<u8>)>, normalized: Vec<u8>, original: Ve
     }
 }
 
-fn find<'e>(extracted: &'e [(Normalized, Expr)], key: &Normalized) -> Option<&'e Expr> {
+fn find<'e, N>(extracted: &'e [(Normalized, N)], key: &Normalized) -> Option<&'e N> {
     extracted.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
 /// `array_key_exists($key, $extracted)` then `unset()`: removes and returns the entry.
-fn take(extracted: &mut Vec<(Normalized, Expr)>, key: &Normalized) -> Option<Expr> {
+fn take<N>(extracted: &mut Vec<(Normalized, N)>, key: &Normalized) -> Option<N> {
     let index = extracted.iter().position(|(k, _)| k == key)?;
     Some(extracted.remove(index).1)
 }

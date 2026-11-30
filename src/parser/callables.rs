@@ -66,7 +66,7 @@ pub fn parse_block_function(
     let source = parser.stream().source_context().clone();
     let extractor = CallableArgumentsExtractor::new(&fake, line, Some(&source), false)?;
     let mut args = extractor
-        .extract_arguments(&arguments, parser.deprecations())?
+        .extract_owned_arguments(arguments, parser.deprecations())?
         .into_iter();
     let name = args
         .next()
@@ -98,7 +98,7 @@ pub fn parse_attribute_function(
     let source = parser.stream().source_context().clone();
     let extractor = CallableArgumentsExtractor::new(&fake, line, Some(&source), false)?;
     let mut args = extractor
-        .extract_arguments(&arguments, parser.deprecations())?
+        .extract_owned_arguments(arguments, parser.deprecations())?
         .into_iter();
     let variable = args
         .next()

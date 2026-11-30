@@ -38,7 +38,7 @@ use crate::ast::{
 };
 use crate::deprecation::{Deprecation, DeprecationSink};
 use crate::error::{Error, Result};
-use crate::extension::arguments::CallableArgumentsExtractor;
+use crate::extension::arguments::{Bound, CallableArgumentsExtractor};
 use crate::extension::{CallableKind, TwigCallable};
 use crate::source::Source;
 
@@ -297,8 +297,9 @@ pub(super) struct Codegen {
     aliases: HashMap<usize, usize>,
     /// The `{% from %}` macro variables (`MacroVariable` without a name) already named by `getVarName()`.
     named_macro_vars: HashSet<u32>,
-    /// Trees compiled from copies (the arguments `CallableArgumentsExtractor` binds): node identities are addresses,
-    /// so they stay allocated until the end.
+    /// Trees compiled that the syntax tree does not hold (the default values and variadic arrays
+    /// `CallableArgumentsExtractor` makes, arguments with one added): node identities are addresses, so they stay
+    /// allocated until the end.
     temporaries: Vec<Temporary>,
     apply_temps: Vec<LocalId>,
 }
@@ -2917,66 +2918,64 @@ impl Codegen {
             let source = self.source();
             let extractor =
                 CallableArgumentsExtractor::new(callable, line, Some(&source), node.is_some())?;
-            let bound = extractor.extract_arguments(arguments, &mut self.deprecations)?;
-            // the extractor returns copies; Twig compiles the argument objects themselves
-            self.alias_arguments(&bound, arguments);
-            let result = self.bound_arguments(&bound, index);
-            self.temporaries.push(Temporary::Exprs(bound));
-            result?;
+            // Twig compiles the argument nodes themselves, the default values and the variadic array the extractor
+            // makes
+            let bound = extractor.bind_arguments(arguments, &mut self.deprecations)?;
+            self.bound_arguments(bound, index)?;
         }
         self.emit_at(Instr::Call(index), start);
         Ok(())
     }
 
     /// Compiles the arguments `CallableArgumentsExtractor` bound for the callable `callable`.
-    fn bound_arguments(&mut self, bound: &[Expr], callable: u32) -> Result<()> {
+    fn bound_arguments(&mut self, bound: Vec<Bound<&Expr>>, callable: u32) -> Result<()> {
         for argument in bound {
-            match &argument.kind {
-                ExprKind::Array(array) if array.variadic => {
-                    self.expr(argument)?;
-                    self.emit(Instr::ArgSpread { callable });
+            match argument {
+                Bound::Argument(node) => self.bound_argument(node, callable)?,
+                Bound::Default(value) => {
+                    let result = self.bound_argument(&value, callable);
+                    // node identities are addresses: what is compiled stays allocated until the end
+                    self.temporaries.push(Temporary::Exprs(vec![value]));
+                    result?;
                 }
-                ExprKind::Unary(unary) if unary.op == UnaryOp::Spread => {
-                    self.expr(&unary.node)?;
-                    self.emit(Instr::ArgSpread { callable });
-                }
-                _ => {
-                    self.expr(argument)?;
-                    self.emit(Instr::Arg);
+                Bound::Variadic(variadic) => {
+                    // a new array of copies of the argument nodes, aliased to the nodes they copy
+                    let mut originals = Vec::new();
+                    let array = variadic.into_array(|node| {
+                        originals.push(node);
+                        node.clone()
+                    });
+                    if let ExprKind::Array(copies) = &array.kind {
+                        for ((_, copy), original) in copies.elements.iter().zip(originals) {
+                            self.alias_tree(copy, original);
+                        }
+                    }
+                    let result = self.bound_argument(&array, callable);
+                    self.temporaries.push(Temporary::Exprs(vec![array]));
+                    result?;
                 }
             }
         }
         Ok(())
     }
 
-    /// Aliases the copies `CallableArgumentsExtractor` returned to the argument nodes they copy (each to the first
-    /// unused argument equal to it; the elements of a variadic array likewise).
-    fn alias_arguments(&mut self, bound: &[Expr], arguments: &Arguments) {
-        let entries = arguments.entries();
-        let mut used = vec![false; entries.len()];
-        // every entry before `first_unused` is used, so the search for the first unused match starts there (copies
-        // usually come in the order of the arguments, which keeps calls with many arguments linear)
-        let mut first_unused = 0;
-        let mut alias = |this: &mut Self, copy: &Expr| {
-            let found = (first_unused..entries.len()).find(|&i| !used[i] && entries[i].1 == *copy);
-            if let Some(i) = found {
-                used[i] = true;
-                while first_unused < entries.len() && used[first_unused] {
-                    first_unused += 1;
-                }
-                this.alias_tree(copy, &entries[i].1);
+    /// Compiles one bound argument: a spread (the variadic array of a PHP variadic, `...value`) or a value.
+    fn bound_argument(&mut self, argument: &Expr, callable: u32) -> Result<()> {
+        match &argument.kind {
+            ExprKind::Array(array) if array.variadic => {
+                self.expr(argument)?;
+                self.emit(Instr::ArgSpread { callable });
             }
-        };
-        for copy in bound {
-            match &copy.kind {
-                ExprKind::Array(array) if array.variadic => {
-                    for (_, value) in &array.elements {
-                        alias(self, value);
-                    }
-                }
-                _ => alias(self, copy),
+            ExprKind::Unary(unary) if unary.op == UnaryOp::Spread => {
+                self.expr(&unary.node)?;
+                self.emit(Instr::ArgSpread { callable });
+            }
+            _ => {
+                self.expr(argument)?;
+                self.emit(Instr::Arg);
             }
         }
+        Ok(())
     }
 }
 

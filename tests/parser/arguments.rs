@@ -51,9 +51,22 @@ fn extract(kind: &str, name: &str, args: &[Arg]) -> Result<Vec<Expr>, String> {
         CallableArgumentsExtractor::new(&callable, 1, Some(&source), kind != "function")
             .map_err(|e| e.to_string())?;
     let mut deprecations: Vec<Deprecation> = Vec::new();
-    extractor
+    let extracted = extractor
         .extract_arguments(&arguments(args), &mut deprecations)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    // the arguments given away bind the same way
+    let mut owned_deprecations: Vec<Deprecation> = Vec::new();
+    let owned = extractor
+        .extract_owned_arguments(arguments(args), &mut owned_deprecations)
+        .map_err(|e| e.to_string());
+    let dumps = |r: &Result<Vec<Expr>, String>| {
+        r.as_ref()
+            .map(|v| v.iter().map(dump_expr).collect::<Vec<_>>())
+            .map_err(Clone::clone)
+    };
+    assert_eq!(dumps(&extracted), dumps(&owned));
+    assert_eq!(deprecations, owned_deprecations);
+    extracted
 }
 
 fn error(kind: &str, name: &str, args: &[Arg]) -> String {
