@@ -46,7 +46,7 @@ impl NodeVisitor for CorrectnessNodeVisitor {
 struct CorrectnessPass {
     /// Twig's `$rootNodes` weak map: the root nodes of the module being visited, by identity (the addresses do not
     /// change during the pass, which never modifies the tree). `None` outside a module.
-    root_nodes: Option<Vec<*const Node>>,
+    root_nodes: Option<HashSet<*const Node>>,
     /// Twig's `$reportedMacroCallSites`.
     reported_macro_call_sites: HashSet<Vec<u8>>,
     /// Twig's `$tagStack`: the tag and line of each output-wrapping tag currently open.
@@ -112,7 +112,7 @@ impl CorrectnessPass {
         self.reset_state();
         self.source = Some(module.source.clone());
         self.has_parent = module.parent.is_some();
-        let mut root_nodes = Vec::new();
+        let mut root_nodes = HashSet::new();
         for node in root_nodes_of(module)? {
             if self.has_parent && !is_empty_output_node(NodeRef::Node(node)) {
                 return Err(self.syntax_error(
@@ -120,7 +120,7 @@ impl CorrectnessPass {
                     node.template_line(),
                 ));
             }
-            root_nodes.push(std::ptr::from_ref(node));
+            root_nodes.insert(std::ptr::from_ref(node));
         }
         self.root_nodes = Some(root_nodes);
         Ok(())

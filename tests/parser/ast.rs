@@ -592,3 +592,67 @@ fn module_nodes_expose_blocks_and_macros() {
     assert_eq!(names, [b"b".as_slice()]);
     assert_eq!(module.macros().count(), 0);
 }
+
+/// `$nodes[] = $node` takes one more than the greatest int key of the remaining children; a child is found by its key
+/// whether the container is a list, a list with holes or a map of names, small or large (names are indexed past a few
+/// children), and equal containers compare equal however they were built.
+#[test]
+fn nodes_keys_and_lookups() {
+    let keys = |nodes: &Nodes| -> Vec<NodeKey> {
+        nodes.entries().iter().map(|(k, _)| k.clone()).collect()
+    };
+    let text = |nodes: &Nodes, key: NodeKey| match nodes.get(&key).map(|node| &node.kind) {
+        Some(NodeKind::Text(text)) => Some(String::from_utf8(text.data.clone()).unwrap()),
+        _ => None,
+    };
+    let name = |i: usize| NodeKey::Name(format!("n{i}").into_bytes());
+    for count in [3, 40] {
+        let mut nodes = Nodes::new();
+        for i in 0..count {
+            nodes.push(Node::text(format!("i{i}"), 1));
+            nodes.set(name(i), Node::text(format!("n{i}"), 1));
+        }
+        assert_eq!(nodes.len(), 2 * count);
+        for i in 0..count {
+            assert_eq!(
+                text(&nodes, NodeKey::Index(i as i64)),
+                Some(format!("i{i}"))
+            );
+            assert_eq!(text(&nodes, name(i)), Some(format!("n{i}")));
+        }
+        assert_eq!(text(&nodes, NodeKey::Index(count as i64)), None);
+        assert_eq!(text(&nodes, name(count)), None);
+        // replaced in place
+        nodes.set(name(1), Node::text("again", 1));
+        assert_eq!(keys(&nodes)[3], name(1));
+        assert_eq!(text(&nodes, name(1)).as_deref(), Some("again"));
+        // removing the greatest int key gives that key again; the others keep their keys and stay found
+        nodes.remove(&NodeKey::Index(count as i64 - 1));
+        nodes.push(Node::text("last", 1));
+        assert_eq!(keys(&nodes).last(), Some(&NodeKey::Index(count as i64 - 1)));
+        nodes.remove(&NodeKey::Index(0));
+        nodes.remove(&name(0));
+        for i in 1..count {
+            assert!(text(&nodes, name(i)).is_some());
+            assert!(text(&nodes, NodeKey::Index(i as i64)).is_some());
+        }
+        nodes.retain(|key, _| !matches!(key, NodeKey::Name(n) if n.ends_with(b"2")));
+        assert_eq!(text(&nodes, name(2)), None);
+        assert_eq!(text(&nodes, name(1)).as_deref(), Some("again"));
+        let kept = keys(&nodes);
+        nodes.truncate(2);
+        assert_eq!(keys(&nodes), kept[..2]);
+        for key in &kept[2..] {
+            assert_eq!(text(&nodes, key.clone()), None);
+        }
+        nodes.set(kept[2].clone(), Node::text("back", 1));
+        assert_eq!(text(&nodes, kept[2].clone()).as_deref(), Some("back"));
+        // equal to the same children built directly
+        let mut built = Nodes::new();
+        for (key, node) in nodes.entries() {
+            built.set(key.clone(), node.clone());
+        }
+        assert_eq!(nodes, built);
+        assert_eq!(format!("{nodes:?}"), format!("{built:?}"));
+    }
+}

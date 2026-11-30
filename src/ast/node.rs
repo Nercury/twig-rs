@@ -173,9 +173,39 @@ impl fmt::Display for NodeKey {
 
 /// The children of a container node (`Nodes`, `BodyNode`, `MacrosNode`, `TypesNode`), in insertion order with
 /// their keys (PHP array semantics: setting an existing key replaces the child in place).
-#[derive(Debug, Clone, PartialEq, Default)]
+///
+/// Appending, and finding a child by key, take constant time (Twig's PHP arrays are hash tables): the next int key is
+/// kept, a child of an int key is looked for first at the position of its key (lists keyed 0, 1, ...), and the
+/// positions of name keys are indexed once a container holds more than a few children.
+#[derive(Clone, Default)]
 pub struct Nodes {
     entries: Vec<(NodeKey, Node)>,
+    /// The key [`push`](Self::push) gives: one more than the greatest int key of `entries`, 0 without one (a function
+    /// of `entries`).
+    next_index: i64,
+    /// The positions of the name keys of `entries`, once there are more than [`NAME_INDEX_MIN`] entries (a function
+    /// of `entries`).
+    names: Option<Box<NameIndex>>,
+}
+
+/// The positions of the name keys of a [`Nodes`].
+type NameIndex = std::collections::HashMap<Vec<u8>, usize, foldhash::fast::RandomState>;
+
+/// How many children a [`Nodes`] holds before it indexes its name keys.
+const NAME_INDEX_MIN: usize = 16;
+
+impl fmt::Debug for Nodes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Nodes")
+            .field("entries", &self.entries)
+            .finish()
+    }
+}
+
+impl PartialEq for Nodes {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
 }
 
 impl Nodes {
@@ -195,44 +225,106 @@ impl Nodes {
 
     /// Appends a child with the next int key (`$nodes[] = $node`).
     pub fn push(&mut self, node: Node) {
-        let next = self
-            .entries
-            .iter()
-            .filter_map(|(key, _)| match key {
-                NodeKey::Index(i) => Some(*i + 1),
-                NodeKey::Name(_) => None,
-            })
-            .max()
-            .unwrap_or(0);
+        let next = self.next_index;
         self.entries.push((NodeKey::Index(next), node));
+        self.next_index = next + 1;
     }
 
     /// Sets the child with the given key, replacing an existing one in place (`setNode()`).
     pub fn set(&mut self, key: NodeKey, node: Node) {
-        if let Some(entry) = self.entries.iter_mut().find(|(k, _)| *k == key) {
-            entry.1 = node;
-        } else {
-            self.entries.push((key, node));
+        if let Some(position) = self.position(&key) {
+            self.entries[position].1 = node;
+            return;
+        }
+        match &key {
+            NodeKey::Index(i) => self.next_index = self.next_index.max(i.saturating_add(1)),
+            NodeKey::Name(name) => {
+                if let Some(names) = &mut self.names {
+                    names.insert(name.clone(), self.entries.len());
+                }
+            }
+        }
+        self.entries.push((key, node));
+        if self.names.is_none() && self.entries.len() > NAME_INDEX_MIN {
+            self.index_names();
         }
     }
 
     /// The child with the given key (`getNode()`).
     pub fn get(&self, key: &NodeKey) -> Option<&Node> {
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, n)| n)
+        self.position(key).map(|position| &self.entries[position].1)
     }
 
     /// The child with the given key, mutably.
     pub fn get_mut(&mut self, key: &NodeKey) -> Option<&mut Node> {
-        self.entries
-            .iter_mut()
-            .find(|(k, _)| k == key)
-            .map(|(_, n)| n)
+        self.position(key)
+            .map(|position| &mut self.entries[position].1)
     }
 
     /// Removes the child with the given key (`removeNode()`); other keys are kept.
     pub fn remove(&mut self, key: &NodeKey) -> Option<Node> {
-        let index = self.entries.iter().position(|(k, _)| k == key)?;
-        Some(self.entries.remove(index).1)
+        let position = self.position(key)?;
+        let removed = self.entries.remove(position).1;
+        self.after_removal();
+        Some(removed)
+    }
+
+    /// Keeps the first `len` children and drops the others (keys are kept).
+    pub fn truncate(&mut self, len: usize) {
+        if len < self.entries.len() {
+            self.entries.truncate(len);
+            self.after_removal();
+        }
+    }
+
+    /// The position in `entries` of the child with the given key.
+    fn position(&self, key: &NodeKey) -> Option<usize> {
+        match key {
+            NodeKey::Index(i) => {
+                // a list keyed 0, 1, ...: the child of key `i` is at position `i`
+                if let Ok(position) = usize::try_from(*i)
+                    && let Some((NodeKey::Index(at), _)) = self.entries.get(position)
+                    && at == i
+                {
+                    return Some(position);
+                }
+            }
+            NodeKey::Name(name) => {
+                if let Some(names) = &self.names {
+                    return names.get(name).copied();
+                }
+            }
+        }
+        self.entries.iter().position(|(k, _)| k == key)
+    }
+
+    /// Indexes the name keys of `entries`.
+    fn index_names(&mut self) {
+        let mut names = NameIndex::default();
+        for (position, (key, _)) in self.entries.iter().enumerate() {
+            if let NodeKey::Name(name) = key {
+                names.insert(name.clone(), position);
+            }
+        }
+        self.names = Some(Box::new(names));
+    }
+
+    /// Recomputes what is kept about `entries` after children were removed.
+    fn after_removal(&mut self) {
+        self.next_index = self
+            .entries
+            .iter()
+            .filter_map(|(key, _)| match key {
+                NodeKey::Index(i) => Some(i.saturating_add(1)),
+                NodeKey::Name(_) => None,
+            })
+            .max()
+            .unwrap_or(0);
+        if self.entries.len() > NAME_INDEX_MIN {
+            self.index_names();
+        } else {
+            self.names = None;
+        }
     }
 
     /// The children with their keys.
@@ -247,7 +339,11 @@ impl Nodes {
 
     /// Keeps only the children for which `keep` returns true (keys are kept).
     pub fn retain(&mut self, mut keep: impl FnMut(&NodeKey, &Node) -> bool) {
+        let len = self.entries.len();
         self.entries.retain(|(k, n)| keep(k, n));
+        if self.entries.len() < len {
+            self.after_removal();
+        }
     }
 
     /// The children without their keys.
