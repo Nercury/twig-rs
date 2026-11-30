@@ -8,8 +8,17 @@ done); nothing here may change template behaviour.
 Done (research/onboarding.md R13–R16): typed filters, functions and tests (`TwigFilter::typed` & co., PHP's
 coercion of typed closure parameters), `Markup::html()`, root re-exports and `twig::prelude`, `add_extension()` taking
 an extension by value, and `serde` as a default feature. Open: a derive macro for `Object`, once someone needs one (the
-guide's hand-written `Object` and `ObjectBuilder` cover host objects). Changes here also update the guide in the crate documentation (`src/lib.rs`), the examples and
-the README.
+guide's hand-written `Object` and `ObjectBuilder` cover host objects). Changes here also update the guide
+(`src/guide/`), the examples and the README.
+
+## Documentation and onboarding
+
+Done (research/onboarding.md R3, R5 to R10, 5.5, 5.6, 5.8 and 5.9): the README's first screen (installation costs, a
+first template, templates on disk, struct data, links), the `twig::guide` module of doctested pages with a short
+front page and the modules grouped, Twig's documentation linked as the syntax reference, the "what is included",
+migration and editor tooling pages, development settings in the quick start, and the `errors`, `dev_reload`,
+`embedded`, `symfony_shims` and `debug_dump` examples with an index. Open: web framework examples (`examples-web/`),
+a template check helper or command (R11), a playground (R12), an MSRV policy sentence.
 
 ## Quality
 

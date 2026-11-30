@@ -66,9 +66,6 @@ bug.
   (`Node::custom()`, `Expr::custom()`) that compile themselves with `lltl::Compiler`, the counterpart of Twig's
   `Compiler` (children, output, context and locals, jumps, callables and Rust closures through `NodeRuntime`), and
   that the escaper, sandbox and optimizer treat as the core class they declare (filter, function, test, operator).
-- The crate documentation is a guide (data and the `context!` macro, serde, autoescaping, filters, functions, tests,
-  extensions, tags and node classes, loaders, the sandbox, templates from Rust, errors and PHP diagnostics, threads),
-  with runnable examples in `examples/`.
 - `NOTICE` files listing the third-party code and data each crate contains and their licences.
 - Instruction fusion: when a unit is compiled, frequent instruction sequences become fused instructions
   (`lltl::Instr::CallStack`, `CallName`, `CopyName`, `StoreConst`, `GetAttrConst`, `BinaryConst`, `BinaryStore`,
@@ -121,6 +118,26 @@ bug.
   `~` chains, nested arrays, calls and guards, 16,000 embeds) now take what PHP takes or less; `research/size.md` has the numbers and the costs that remain
   because Twig has them too, and `tests/scaling.rs` guards them. New API: `CallableArgumentsExtractor::
   extract_owned_arguments()`, `ast::Nodes::replace()` and `truncate()`.
+
+### Documentation
+
+- The crate documentation's front page is short (an example, the guide's pages, the modules grouped into everyday
+  API, extending and internals, the cargo features), and the guide is the `twig::guide` module: one page per topic,
+  every example a doctest (quick start with the settings for development, template data, Rust types as objects,
+  autoescaping, extending Twig, loaders with embedded templates and reloading, the sandbox, templates from Rust,
+  errors and PHP diagnostics, threads, how it works). New pages: what is included (Twig's core exactly; Symfony's
+  and the Twig Extra bundles' functions are not, with the error a template gets and how to add simple versions;
+  `dump()` needs `DebugExtension`), coming from PHP Twig, coming from minijinja or Tera, and editor tooling (Twig's
+  editor plugins, language servers, formatters and linters, and a template check for CI). Twig's own documentation
+  is linked as the syntax reference.
+- The README starts with the pitch, the installation (with the C compiler, the first build's time and the binary
+  size), a first template, templates on disk and struct data, then links to the syntax reference, the guide, the
+  examples and the migration pages.
+- Examples: `examples/README.md` indexes them; new `errors` (Twig's message, the report with the source lines,
+  `source_excerpt()`), `dev_reload` (`auto_reload` with templates edited by the program), `embedded` (templates
+  compiled in with `include_str!`), `symfony_shims` (a Symfony template with small `path()`, `url()`, `asset()`,
+  `|trans`, `csrf_token()` and `app`) and `debug_dump` (`DebugExtension`); the others use the root re-exports, and
+  `parse_nodes` runs without arguments.
 
 ### Changed
 
