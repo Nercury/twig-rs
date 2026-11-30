@@ -95,7 +95,7 @@ the JIT):
 
 The same sources natively on the Windows host (rustc 1.100.0, x86_64-pc-windows-msvc, criterion defaults, the system
 allocator), run like the Linux ones (a process per benchmark, both trees in turn, three rounds, medians), with every
-process pinned to one logical processor of a Zen 5 core (`start /affinity 4`):
+process pinned to one logical processor of a Zen 5 core (affinity mask 4, set as described under Reproducing):
 
 | benchmark | before (`a258816`) | after | speed-up |
 |---|---:|---:|---:|
@@ -303,7 +303,10 @@ of `results/` for `compare.py --before <dir>`. For medians over several rounds, 
 round of both sides and pass them all:
 `compare.py after-1 after-2 after-3 --before before-1 --before before-2 --before before-3`. Without PHP results (on
 Windows) the table leaves out the PHP columns. On a CPU with two kinds of cores, pin the benchmark processes to one kind
-(on Windows `start /affinity <mask>`), or the rounds differ by tens of percent.
+(on Windows from PowerShell: `$p = Start-Process -NoNewWindow -PassThru -FilePath .ench.exe -ArgumentList
+'--bench', '<id>'; $p.ProcessorAffinity = <mask>; $p.WaitForExit()`), or the rounds differ by tens of percent. Do not use
+cmd's `start /affinity` from Git Bash: Git Bash rewrites `/affinity`, `/wait` and `/b` into paths, and `start` then
+tries to launch the mask as a program and opens a blocking "Windows cannot find" dialog for every run.
 
 | file | role |
 |---|---|
