@@ -322,6 +322,7 @@ fn step(
         | Instr::Pos
         | Instr::StringCast
         | Instr::StringCastBelow
+        | Instr::ConcatStrings(..)
         | Instr::IntCast
         | Instr::In { .. }
         | Instr::Matches
@@ -754,6 +755,25 @@ fn step_operators(
             let value = frame.pop();
             let string = convert::to_string(&value, state)?;
             frame.push(Value::String(string));
+        }
+        Instr::ConcatStrings(count) => {
+            let start = frame.stack.len() - *count as usize;
+            for value in &mut frame.stack[start..] {
+                // the levels converted their operands
+                if !matches!(value, Value::String(_)) {
+                    *value = Value::String(convert::to_string(value, state)?);
+                }
+            }
+            let parts: Vec<&[u8]> = frame.stack[start..]
+                .iter()
+                .map(|value| match value {
+                    Value::String(s) => s.as_bytes(),
+                    _ => &[],
+                })
+                .collect();
+            let joined = PhpString::concat(&parts);
+            frame.stack.truncate(start);
+            frame.push(Value::String(joined));
         }
         Instr::StringCastBelow => {
             let top = frame.pop();

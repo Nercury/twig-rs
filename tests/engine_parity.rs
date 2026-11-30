@@ -6,7 +6,8 @@
 //! array literal makes constant), prefix operators before `**`, null-safe chains, macro defaults evaluated at call
 //! time, the lines of a few runtime errors (the statements written after an expression, TrueTest's bool conversion),
 //! the `loop` bookkeeping writes, named arguments while unpacking, callable values and spreads in special node
-//! classes. The compile-time errors of the generated PHP are the `compile_errors` topic of `tests/engine.rs`.
+//! classes, and the conversions of the operands of long chains of `~`, which twig-rs joins at once. The compile-time
+//! errors of the generated PHP are the `compile_errors` topic of `tests/engine.rs`.
 //!
 //! The cases are the oracle-recorded vectors of `tests/vectors/engine/parity/<topic>.json` (the format of
 //! `tests/vectors/fuzz/README.md`), replayed with twig-fuzz's runner and diff (compiled into this test with `#[path]`,

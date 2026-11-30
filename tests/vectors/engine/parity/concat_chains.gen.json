@@ -1,0 +1,243 @@
+{
+ "cases": [
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ n ~ s ~ f ~ t ~ z ~ 1 ~ 2.5 ~ 'x' ~ (n + 1) ~ (s|upper) ~ false ~ -n ~ (n ?: 1) ~ (n ?? 1) ~ \"#{s}#{n}\" ~ (f * 2) ~ s ~ n ~ (t ? s : n) ~ 'end' }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-001"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ (n ~ s ~ f ~ t ~ z ~ 1 ~ 2.5 ~ 'x' ~ (n + 1) ~ (s|upper) ~ false ~ -n ~ (n ?: 1) ~ (n ?? 1) ~ \"#{s}#{n}\" ~ (f * 2) ~ s ~ n ~ (t ? s : n) ~ 'end' ~ n ~ s ~ f ~ t ~ z ~ 1 ~ 2.5 ~ 'x' ~ (n + 1) ~ (s|upper) ~ false ~ -n ~ (n ?: 1) ~ (n ?? 1) ~ \"#{s}#{n}\" ~ (f * 2) ~ s ~ n ~ (t ? s : n) ~ 'end' ~ n ~ s ~ f ~ t ~ z ~ 1 ~ 2.5 ~ 'x' ~ (n + 1) ~ (s|upper) ~ false ~ -n ~ (n ?: 1) ~ (n ?? 1) ~ \"#{s}#{n}\" ~ (f * 2) ~ s ~ n ~ (t ? s : n) ~ 'end')|length }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-002"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{% set x = n ~ s ~ f ~ t ~ z ~ 1 ~ 2.5 ~ 'x' ~ (n + 1) ~ (s|upper) ~ false ~ -n ~ (n ?: 1) ~ (n ?? 1) ~ \"#{s}#{n}\" ~ (f * 2) ~ s ~ n ~ (t ? s : n) ~ 'end' %}{{ x }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-003"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ s ~ s ~ s ~ s ~ s ~ a ~ ('5x' * n) ~ a ~ ('7y' + n) ~ [1] ~ a ~ n ~ n ~ n ~ n ~ n ~ n }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-004"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ s ~ s ~ s ~ s ~ s ~ a ~ ('5x' * n) ~ a ~ ('7y' + n) ~ [1] ~ a ~ n ~ n ~ n ~ n ~ n ~ n }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "errors": "throw",
+   "id": "concat_chains-005"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ [1] ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ s ~ [2] }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "errors": "throw",
+   "id": "concat_chains-006"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\nmax(1,\n2) ~\no ~\nn ~\nn ~\nn ~\nn ~\nn ~\nn ~\nn ~\nn }}"
+   },
+   "data_php": "return ['o' => new \\stdClass(), 'n' => 5, 'zero' => 0, 's' => 'x', 'nan' => NAN, 'ao' => new \\ArrayObject([1])];",
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-007"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ o ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns }}"
+   },
+   "data_php": "return ['o' => new \\stdClass(), 'n' => 5, 'zero' => 0, 's' => 'x', 'nan' => NAN, 'ao' => new \\ArrayObject([1])];",
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-008"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ [1,\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\ns ~\no ~\nn ~\nn ~\nn ~\nn] }}"
+   },
+   "data_php": "return ['o' => new \\stdClass(), 'n' => 5, 'zero' => 0, 's' => 'x', 'nan' => NAN, 'ao' => new \\ArrayObject([1])];",
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-009"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) ~ s ~ (n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n) }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "id": "concat_chains-010"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ a ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "errors": "throw",
+   "id": "concat_chains-011"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ a ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "errors": "throw",
+   "id": "concat_chains-012"
+  },
+  {
+   "env": "plain",
+   "templates": {
+    "index.twig": "{{ s ~ a ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n ~ n }}"
+   },
+   "data_json": {
+    "a": [
+     1
+    ],
+    "s": "abc",
+    "f": 2.5,
+    "n": 5,
+    "t": true,
+    "z": null
+   },
+   "config": {
+    "autoescape": false
+   },
+   "errors": "throw",
+   "id": "concat_chains-013"
+  }
+ ],
+ "isolation": "process"
+}

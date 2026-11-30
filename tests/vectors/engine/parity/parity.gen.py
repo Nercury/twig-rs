@@ -412,9 +412,41 @@ def true_test():
     return c
 
 
+def concat_chains():
+    """Long chains of `~`, which compile to one join of their operands converted level by level: the order of
+    the conversions, their diagnostics and errors, and their lines."""
+    d = {"a": [1], "s": "abc", "f": 2.5, "n": 5, "t": True, "z": None}
+    c = []
+
+    def chain(ops, sep=" ~ "):
+        return sep.join(ops)
+
+    mixed = ["n", "s", "f", "t", "z", "1", "2.5", "'x'", "(n + 1)", "(s|upper)", "false", "-n", "(n ?: 1)",
+             "(n ?? 1)", "\"#{s}#{n}\"", "(f * 2)", "s", "n", "(t ? s : n)", "'end'"]
+    c.append(case("{{ %s }}" % chain(mixed), data_json=d, config=OFF))
+    c.append(case("{{ (%s)|length }}" % chain(mixed * 3), data_json=d, config=OFF))
+    c.append(case("{%% set x = %s %%}{{ x }}" % chain(mixed), data_json=d, config=OFF))
+    # arrays and leading-numeric strings: their warnings in order, then the first one thrown
+    warn = ["s"] * 6 + ["a", "('5x' * n)", "a", "('7y' + n)", "[1]", "a"] + ["n"] * 6
+    c.append(case("{{ %s }}" % chain(warn), data_json=d, config=OFF))
+    c.append(case("{{ %s }}" % chain(warn), data_json=d, config=OFF, errors="throw"))
+    c.append(case("{{ %s }}" % chain(["[1]"] + ["s"] * 18 + ["[2]"]), data_json=d, config=OFF, errors="throw"))
+    # an object that cannot be converted, on its own line, after a call on another line
+    obj = ["s"] * 10 + ["max(1,\n2)", "o"] + ["n"] * 8
+    c.append(case("{{ %s }}" % chain(obj, " ~\n"), data_php=STD, config=OFF))
+    c.append(case("{{ %s }}" % chain(["o"] + ["s"] * 19, " ~\n"), data_php=STD, config=OFF))
+    c.append(case("{{ [1,\n%s] }}" % chain(["s"] * 15 + ["o"] + ["n"] * 4, " ~\n"), data_php=STD, config=OFF))
+    # chains in the operands of a chain, and a chain just below and at the length that joins
+    inner = "(%s)" % chain(["n"] * 17)
+    c.append(case("{{ %s }}" % chain(["s", inner] * 9), data_json=d, config=OFF))
+    for k in (15, 16, 17):
+        c.append(case("{{ %s }}" % chain(["s", "a"] + ["n"] * (k - 1)), data_json=d, config=OFF, errors="throw"))
+    return c
+
+
 TOPICS = {"lines": lines, "operands": operands, "null_safe": null_safe, "macro_defaults": macro_defaults,
           "loops": loops, "calls": calls, "folding": folding, "fold_lines": fold_lines,
-          "statement_lines": statement_lines, "true_test": true_test}
+          "statement_lines": statement_lines, "true_test": true_test, "concat_chains": concat_chains}
 
 DESCRIPTIONS = {
     "lines": "Lines of runtime errors: constants PHP folds inside array literals take the literal's line (P1), the "
@@ -435,6 +467,8 @@ DESCRIPTIONS = {
     "statement_lines": "Lines of the statements Twig writes after an expression: the loop bookkeeping of ForLoopNode "
                        "and ForNode, the end of `with` (P36).",
     "true_test": "Line of the bool conversion of TrueTest: the line of `$tmp`, before the operand's markers (P37).",
+    "concat_chains": "Long chains of `~`, which twig-rs joins at once with each operand converted where its "
+                     "concatenation would convert it: conversions, their diagnostics, errors and lines.",
 }
 
 

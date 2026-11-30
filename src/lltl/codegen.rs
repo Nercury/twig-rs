@@ -119,6 +119,7 @@ pub fn compile(
         named_macro_vars: HashSet::new(),
         temporaries: Vec::new(),
         apply_temps: Vec::new(),
+        concat_chain: false,
     };
     let program = codegen.module(module);
     // Twig reports them while it compiles; nothing reads the sink before the compilation ends
@@ -301,6 +302,29 @@ pub(super) struct Codegen {
     /// allocated until the end.
     temporaries: Vec<Temporary>,
     apply_temps: Vec<LocalId>,
+    /// The `~` being compiled is the left operand of a level of a long chain of `~` ([`ConcatLink`]).
+    concat_chain: bool,
+}
+
+/// The fewest levels of a chain of `~` (`a ~ b ~ c ...`, whose tree leans left) that compile to one
+/// [`Instr::ConcatStrings`] instead of a [`Instr::Binary`] per level.
+const CONCAT_CHAIN_MIN: usize = 16;
+
+/// Where a `~` stands in its chain. PHP's `ZEND_CONCAT` extends its left operand in place when it is a temporary
+/// string of its own (PHPSRC/Zend/zend_vm_def.h), so a chain of `~` takes time linear in the length of its result;
+/// twig-rs's strings cannot grow, and a concatenation per level would copy the string made so far at each level. The
+/// levels of a long chain above the first convert their right operand to a string as the concatenation would
+/// ([`Instr::StringCast`]), and the top joins them all at once.
+#[derive(Clone, Copy)]
+enum ConcatLink {
+    /// Not part of a long chain.
+    Single,
+    /// The first concatenation of a long chain (the lowest level): a [`Instr::Binary`].
+    Bottom,
+    /// A level between the first and the top: its right operand converted.
+    Middle,
+    /// The top of a chain of so many levels: its right operand converted, then everything joined.
+    Top(u32),
 }
 
 /// `Node "%s" does not exist for Node "%s".` (Twig's `Node::getNode()`).
@@ -1914,6 +1938,31 @@ impl Codegen {
         Ok(())
     }
 
+    /// Where the `~` `binary` stands in its chain ([`ConcatLink`]): below the top of a long chain when its parent
+    /// said so ([`Codegen::concat_chain`]), else the top of one when the levels down its left operands are enough.
+    fn concat_link(&mut self, binary: &BinaryExpr) -> ConcatLink {
+        let is_concat = |expr: &Expr| matches!(&expr.kind, ExprKind::Binary(b) if b.op == ast::BinaryOp::Concat);
+        if std::mem::take(&mut self.concat_chain) {
+            return if is_concat(&binary.left) {
+                ConcatLink::Middle
+            } else {
+                ConcatLink::Bottom
+            };
+        }
+        let mut levels = 1usize;
+        let mut left = &binary.left;
+        while let ExprKind::Binary(below) = &left.kind
+            && below.op == ast::BinaryOp::Concat
+        {
+            levels += 1;
+            left = &below.left;
+        }
+        match u32::try_from(levels) {
+            Ok(levels) if levels as usize >= CONCAT_CHAIN_MIN => ConcatLink::Top(levels),
+            _ => ConcatLink::Single,
+        }
+    }
+
     fn binary(&mut self, expr: &Expr, binary: &BinaryExpr) -> Result<()> {
         use ast::BinaryOp as B;
         let simple = |op: B| -> Option<BinaryOp> {
@@ -1948,7 +1997,15 @@ impl Codegen {
             // AbstractBinary::compile(): (left OP right); inside an array literal the operands are what
             // zend_eval_const_expr() left of them (see PhpModel::const_operand())
             let folding = self.folding();
-            self.expr(&binary.left)?;
+            let link = if op == BinaryOp::Concat {
+                self.concat_link(binary)
+            } else {
+                ConcatLink::Single
+            };
+            self.concat_chain = matches!(link, ConcatLink::Middle | ConcatLink::Top(_));
+            let result = self.expr(&binary.left);
+            self.concat_chain = false;
+            result?;
             self.expr(&binary.right)?;
             match op {
                 BinaryOp::Concat => {
@@ -1958,10 +2015,22 @@ impl Codegen {
                     if self.php.const_array_operand(&binary.left, folding) {
                         self.emit(Instr::StringCastBelow);
                     }
-                    if self.php.const_array_operand(&binary.right, folding) {
-                        self.emit(Instr::StringCast);
+                    let cast = self.php.const_array_operand(&binary.right, folding);
+                    match link {
+                        ConcatLink::Single | ConcatLink::Bottom => {
+                            if cast {
+                                self.emit(Instr::StringCast);
+                            }
+                            self.emit(Instr::Binary(op));
+                        }
+                        ConcatLink::Middle => {
+                            self.emit(Instr::StringCast);
+                        }
+                        ConcatLink::Top(levels) => {
+                            self.emit(Instr::StringCast);
+                            self.emit(Instr::ConcatStrings(levels));
+                        }
                     }
-                    self.emit(Instr::Binary(op));
                 }
                 BinaryOp::Mul | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => {
                     // ZEND_MUL and ZEND_BW_* are SPEC(COMMUTATIVE): zend_vm_set_opcode_handler_ex() swaps the

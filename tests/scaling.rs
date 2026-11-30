@@ -2,8 +2,9 @@
 //! cost quadratic in their size (or worse) would show, each compiled and rendered within a generous deadline. They
 //! took from tens of seconds to hours, or gigabytes of memory, when the syntax tree's containers searched every child
 //! on each append, the code generator copied the arguments of calls and folded the operands of every level of a tree
-//! again, the parser copied its state for each nested discarded part, and the comparisons searched their recursion
-//! guards; PHP takes linear time for all of them (`research/size.md`).
+//! again, the parser copied its state for each nested discarded part, the comparisons searched their recursion guards
+//! and a chain of `~` copied the string made so far at each level; PHP takes linear time for all of them
+//! (`research/size.md`).
 //!
 //! A deadline missed fails the test without waiting for the work to end.
 
@@ -81,8 +82,8 @@ fn siblings_compile_in_linear_time() {
     assert_eq!(render("elseif", branches).unwrap(), "2");
 }
 
-/// Deep trees within the nesting limit: chains of `~` (of constants, which the code generator folds), of `and`, nested
-/// arrays and hashes, nested calls (of variadic callables too).
+/// Deep trees within the nesting limit: chains of `~` (of constants, which the code generator folds, and at runtime), of
+/// `and`, nested arrays and hashes, nested calls (of variadic callables too).
 #[test]
 fn deep_trees_compile_in_linear_time() {
     let n = 9_000;
@@ -90,6 +91,16 @@ fn deep_trees_compile_in_linear_time() {
     assert_eq!(
         render("constant ~ chain", chain).unwrap(),
         (2 * n).to_string()
+    );
+    // at runtime: a string of 8,893 bytes joined 9,000 times (copying the string made so far at each level would copy
+    // some 360 GB)
+    let chain = format!(
+        "{{% set s = range(1, 2500)|join %}}{{{{ ({})|length }}}}",
+        vec!["s"; n].join(" ~ ")
+    );
+    assert_eq!(
+        render("runtime ~ chain", chain).unwrap(),
+        (8_893 * n).to_string()
     );
     let chain = format!("{{{{ {} ? 1 : 0 }}}}", vec!["x"; n].join(" and "));
     assert_eq!(render("and chain", chain).unwrap(), "0");

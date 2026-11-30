@@ -253,6 +253,11 @@ pub enum Instr {
     Pos,
     /// ` (string)v` (StringCastUnary), or the `ZEND_CAST` PHP gives a constant array operand of `.`.
     StringCast,
+    /// `[s1 ... sn] -> [s1 . ... . sn]`: the top of a long chain of `.` (`a . b . c ...`), whose first level is a
+    /// [`Instr::Binary`] and whose other levels converted their right operand to a string ([`Instr::StringCast`])
+    /// where their concatenation would have: the strings joined into one, as PHP's `ZEND_CONCAT` extends the
+    /// temporary string of its left operand in place at each level instead of copying it.
+    ConcatStrings(u32),
     /// `[a b] -> [(string) a, b]`: the `ZEND_CAST` PHP gives a constant array left operand of `.`, run after the
     /// right operand is evaluated (`zend_compile_binary_op()`).
     StringCastBelow,
