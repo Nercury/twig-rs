@@ -74,7 +74,12 @@ bug.
   the recursive algorithms over values (comparisons, `var_dump`, `http_build_query`, serde, the drop of objects) grow
   their stack onto heap-allocated segments when it runs low (`twig_value::stack`, on the `stacker` crate, a new
   dependency of twig-value and twig-pcre); nested arrays are freed in a loop when the stack runs low; PCRE2 compiles
-  patterns on a segment when less than 512 KiB is left. `tests/stack.rs` runs deep cases on 1 MiB threads;
+  patterns on a segment when less than 512 KiB is left. So do the sandbox's check of printed values (arrays and
+  `Traversable`s nested by templates or the host), the iterators `filter` returns for a `Traversable`, nested
+  `__toString()` calls, chained loaders and the check of nested `embed` tags; nested arrays sharing their tables,
+  lineages of templates, nested block chains, chained loaders and chains of previous errors (`twig::Error`,
+  `PhpError`, also cloned) are freed without recursing. `tests/stack.rs` and `tests/stack_runtime.rs` run deep cases
+  on 1 MiB threads;
   `research/stack.md` has the stack each recursion takes per level and the cost of the checks (none measurable when
   rendering, compiling 2-3% slower).
 
@@ -89,8 +94,16 @@ bug.
   arrays (`===`: the 64,971st) throw `Maximum call stack size reached during comparison`, `json_encode` fails with
   `JSON_ERROR_DEPTH` for containers nested 22,611 deep whatever its `depth`, `url_encode` (`http_build_query`) throws
   `Maximum call stack size reached.` for tables nested 30,573 deep, `dump` (`var_dump`) prints `nesting level too
-  deep` for the elements of arrays nested 52,070 deep. Walks up a cycle of parents (`block('x') is defined`) stop at
-  `max_depth` instead of overflowing the stack.
+  deep` for the elements of arrays nested 52,070 deep, and the 9,453rd nested call of `__toString()` (a
+  `__toString()` returning a `Stringable` object) throws PHP's `Maximum call stack size of 8339456 bytes ...
+  reached. Infinite recursion?`, which each call below turns into a `TypeError`
+  (`twig_value::object::MAX_TO_STRING_DEPTH`). Walks up a cycle of parents (`block('x') is defined`, and the lookups
+  of macros: `m.nope()`, `m.nope is defined`, which looped forever) stop at `max_depth` instead of overflowing the
+  stack. `max_depth` counts the units of the renders a render runs inside of on the same thread, so that a host
+  callable rendering a template from inside a render cannot recurse without bound.
+- A `__toString()` returning a `Stringable` object whose conversion throws fails with PHP's `TypeError`
+  (`X::__toString(): Return value must be of type string, Y returned`, the exception as the previous one) instead of
+  passing that exception on.
 - `ast::Expr` and `ast::Node` drop their children with stack growth, so they cannot be destructured by value any more:
   `Expr::into_kind()` and `Node::into_kind()` take them apart.
 - Licensing: twig-rs remains BSD-3-Clause; each crate's `license` field adds the licences of the code it ports (PHP

@@ -150,6 +150,24 @@ A cycle of parents (`{% extends 'b' %}{% set x = block('nope') is defined %}` in
 makes PHP recurse until its memory limit (`Allowed memory size of 268435456 bytes exhausted` with 256M); twig-rs
 stops the walk at `max_depth`.
 
+A `__toString()` that returns another `Stringable` object (`function __toString(): string { return $this->inner; }`)
+converts it inside its own call (the coercive `string` return type, `zend_verify_weak_scalar_type_hint()`), so a
+chain of such objects nests the calls on PHP's C stack. Printed at the top level of a template (`{{ o }}`, with or
+without autoescaping, and `{{ 'x' ~ o }}`), the longest chain PHP finishes is 9,451 to 9,454 objects, 9,452 in most
+runs (each depth from 9,450 to 9,454 was rendered one to five times; 9,449 in a run whose case text was longer: the
+limit moves with the random placement of the stack and with the size of the process's arguments); from `php -r` it
+reaches 9,458. The call that hits the limit throws `Error: Maximum call
+stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?`;
+the cast of its object fails, so the return type of the call below fails with `TypeError: W::__toString(): Return
+value must be of type string, W returned`, whose previous exception is the one above it, and so on down to the
+first call: 9,458 `TypeError`s around the `Error` from `php -r`. The same `TypeError` wraps any exception of the
+inner conversion (`RuntimeException: boom` thrown by the inner `__toString()`). twig-rs counts the running
+`__toString()` calls in a thread-local and throws PHP's error at the 9,453rd (`object::MAX_TO_STRING_DEPTH` is
+9,452), and every call below adds its `TypeError`. Measuring a failing case in Twig costs time quadratic in the depth
+(every `TypeError` records the backtrace of its call, and `Error::guess()` walks the traces of all of them: minutes
+and gigabytes at this depth), so the bisection ran with `memory_limit` 256M, which turns a failure into a quick
+`Allowed memory size ... exhausted` and leaves a success alone.
+
 Compiling deep chains takes time quadratic in their depth in twig-rs, before and after (the PHP model folds every
 operand again at every level): a `~` chain of 8,000 operands compiles in 0.3 s in release builds, nested sequences
 cost more (5,000 levels: 20 s in debug builds).

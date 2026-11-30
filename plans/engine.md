@@ -139,7 +139,8 @@ limits):
   returns; `ensure_stack(red_zone, f)` asks for more. The engine checks with `crate::stack::ensure_sufficient_stack`,
   whose cache (`KnownStack`) is a thread-local of the engine's crate: reading another crate's thread-local is a call
   (about 5 ns on Windows), reading the crate's own a few instructions. Every cache that has checked is forgotten while
-  a segment runs and restored after it. The code between two checks takes at most about 12 KiB in debug
+  a segment runs and restored after it (a cache that checks for the first time on a segment is forgotten when the
+  segment is freed). The code between two checks takes at most about 12 KiB in debug
   builds (a level of nested `for` tags in the parser); PCRE2's compiler (up to 384 KiB) checks for 512 KiB in
   `twig-pcre`.
 - Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
@@ -149,15 +150,27 @@ limits):
   left, else the subtree moves to a segment; they cannot be destructured any more: `into_kind()` takes them apart), the
   drop of `Program` (embedded programs), every unit the VM runs (`run_unit()`: bodies, parents, blocks, macros,
   includes, embeds, arrow functions, host callables calling back), the walks up the parents (`VmState::up_to_parent()`),
-  nested block chains, trait loading; in twig-value the comparisons, `var_dump`/`var_export`/`print_r`,
-  `http_build_query`, serde, `Debug`, the drop of the last handle of an object, and `IteratorAggregate` chains. Nested
-  arrays are freed recursively while 256 KiB of stack are left and in a loop below (`ArrayData`'s drop); `json_encode`
-  and `count(..., COUNT_RECURSIVE)` use explicit stacks.
+  nested block chains, trait loading, the sandbox's walk of printed values (`SecurityChecker::ensure_array()`,
+  `do_ensure()`, `ensure_object()`: arrays and `Traversable`s nested by templates or the host), the SPL iterators of
+  `filter` (`DualIterator::call()`), chained loaders, the drop of chained loaders and of previous errors
+  (`twig::Error`), the check of embedded templates for PHP's parse errors; in twig-value the comparisons,
+  `var_dump`/`var_export`/`print_r`, `http_build_query`, serde, `Debug`, the drop of the last handle of an object,
+  `IteratorAggregate` chains and nested `__toString()` calls (`std_cast()`). Nested arrays are freed recursively while
+  256 KiB of stack are left and in a loop below (`ArrayData`'s drop, which moves every nested table to its worklist,
+  shared or not, and empties a table when its last handle is popped); lineages of templates (`Template`'s drop,
+  `Arc::into_inner()` up the resolved parents), nested block chains and chains of `PhpError`s are freed in loops;
+  `json_encode` and `count(..., COUNT_RECURSIVE)` use explicit stacks.
 - Limits: the parser's nesting limit (`DEFAULT_MAX_NESTING_LEVEL`, 10,000: recursion levels plus the levels of the
-  trees it builds in loops) bounds the trees the passes after it walk; `max_depth` bounds the units the VM nests and,
-  separately, the walks up the parents; the value algorithms reproduce PHP's stack-limit errors at the oracle's depths
-  (`MAX_COMPARE_DEPTH`, `MAX_IDENTICAL_DEPTH`, `MAX_ENCODE_NESTING`, `MAX_QUERY_DEPTH`, `MAX_VAR_DUMP_DEPTH`).
-- `tests/stack.rs` renders deep templates, recursion, values and host data on threads of 1 MiB.
+  trees it builds in loops) bounds the trees the passes after it walk; `max_depth` bounds the units the VM nests,
+  counting those of the renders below on the thread (`VmState` starts its frames at the thread-local `RENDER_DEPTH`,
+  which `enter()`/`leave()` keep and its drop restores, so that a host callable rendering from inside a render nests
+  instead of starting over), and, separately, the walks up the parents (`up_to_parent()`, and the loops of the macro
+  lookups through `check_parent_level()`); the value algorithms reproduce PHP's stack-limit errors at the oracle's
+  depths (`MAX_COMPARE_DEPTH`, `MAX_IDENTICAL_DEPTH`, `MAX_ENCODE_NESTING`, `MAX_QUERY_DEPTH`, `MAX_VAR_DUMP_DEPTH`,
+  `MAX_TO_STRING_DEPTH`: a thread-local count of the running `__toString()` calls).
+- `tests/stack.rs` renders deep templates, recursion, values and host data on threads of 1 MiB; `tests/stack_runtime.rs`
+  the sandbox's walks, iterator chains, `__toString()` chains, renders nested through the host, macro lookups up a
+  cycle of parents, and the drops of shared arrays, lineages, block chains, chained loaders and error chains.
 - Cost (`research/stack.md`, "Speed"): rendering shows none; compiling is 2-3% slower, about half of it the checks
   (some 13 per microsecond of compiling). Open: a cheaper check for the compiler's passes, e.g. the stack range kept
   in the parser, the traverser and the code generator (refreshed when a segment starts and restored after) instead of
