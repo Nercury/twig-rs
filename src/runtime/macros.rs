@@ -273,7 +273,8 @@ fn namespace_parent(
     get_parent(state, template, context)
 }
 
-/// Twig: `MacroNamespace::resolve()`: the declared macro of the namespace or of its parents.
+/// Twig: `MacroNamespace::resolve()`: the declared macro of the namespace or of its parents. The loop is bounded by
+/// `max_depth` (PHP loops forever on a cycle of parents).
 fn resolve(
     state: &mut VmState,
     template: &Arc<Template>,
@@ -281,10 +282,13 @@ fn resolve(
     context: &Array,
 ) -> Result<Option<Found>, Exception> {
     let mut namespace = Arc::clone(template);
+    let mut levels = 0;
     loop {
         if let Some(found) = get_declared(state, &namespace, name)? {
             return Ok(Some(found));
         }
+        state.check_parent_level(levels)?;
+        levels += 1;
         match namespace_parent(state, &namespace, context)? {
             Some(parent) => namespace = parent,
             None => return Ok(None),
@@ -293,7 +297,8 @@ fn resolve(
 }
 
 /// Twig: `MacroNamespace::findDeclaredName()`: the declared name (exact, else case-insensitive) and the template
-/// name of the macro in the namespace or its parents.
+/// name of the macro in the namespace or its parents. The loop is bounded by `max_depth` (PHP loops forever on a
+/// cycle of parents).
 fn find_declared_name(
     state: &mut VmState,
     template: &Arc<Template>,
@@ -301,6 +306,7 @@ fn find_declared_name(
     context: &Array,
 ) -> Result<Option<(Vec<u8>, String)>, Exception> {
     let mut namespace = Arc::clone(template);
+    let mut levels = 0;
     loop {
         let macros = namespace.program().macros();
         if let Some(m) = macros.iter().find(|m| m.name.as_slice() == name) {
@@ -309,6 +315,8 @@ fn find_declared_name(
         if let Some(m) = macros.iter().find(|m| m.name.eq_ignore_ascii_case(name)) {
             return Ok(Some((m.name.clone(), namespace.name().to_owned())));
         }
+        state.check_parent_level(levels)?;
+        levels += 1;
         match namespace_parent(state, &namespace, context)? {
             Some(parent) => namespace = parent,
             None => return Ok(None),

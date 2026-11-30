@@ -108,7 +108,9 @@ pub struct EnvironmentOptions {
     pub use_yield: bool,
     /// The lexer options (Twig's `new Lexer($env, $options)`).
     pub lexer: LexerOptions,
-    /// The maximum depth of nested template calls (twig-rs; PHP has no such limit).
+    /// The maximum depth of nested template calls (twig-rs; PHP has no such limit). The calls of the renders a render
+    /// runs inside of on the same thread count too (a filter, function or object method of the host rendering a
+    /// template), and walks up the parents of templates are bounded by it on their own.
     pub max_depth: usize,
     /// The diagnostics policy.
     pub diagnostics: DiagnosticsPolicy,

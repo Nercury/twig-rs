@@ -2,6 +2,7 @@
 //! depth limit) and the diagnostics routing.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::sync::Arc;
 
 use twig_value::{Diagnostic, Diagnostics, PhpError, ThrowableClass, Value};
@@ -28,6 +29,8 @@ pub(crate) struct VmState {
     pub(crate) env: Environment,
     frames: Vec<ActiveFrame>,
     max_depth: usize,
+    /// The frames of the renders below this one on the thread when it started ([`RENDER_DEPTH`]).
+    base_depth: usize,
     /// The levels of the walks up the parents of templates under way (see [`VmState::up_to_parent`]).
     parent_levels: usize,
     /// Emptied argument vectors of finished calls, reused by the next calls.
@@ -37,6 +40,14 @@ pub(crate) struct VmState {
     /// The environment's escaper runtime once a call needed it (`Environment::escaper_runtime()` never changes once
     /// created).
     escaper: Option<Arc<EscaperRuntime>>,
+}
+
+thread_local! {
+    /// The frames of the renders running on this thread. A render started from inside another one (a host callable or
+    /// object method calling `Environment::render()`, a template wrapper of another environment, a macro namespace
+    /// called by the host) starts its frames there, so that renders nested through the host count toward
+    /// `max_depth` like the units of one render.
+    static RENDER_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
 /// How many argument vectors a render keeps for reuse, and the largest capacity it keeps.
@@ -53,6 +64,7 @@ impl VmState {
             env,
             frames: Vec::new(),
             max_depth,
+            base_depth: RENDER_DEPTH.get(),
             parent_levels: 0,
             arg_pool: Vec::new(),
             frame_pool: Vec::new(),
@@ -117,9 +129,10 @@ impl VmState {
     /// Enters a unit: pushes its frame on the template stack.
     ///
     /// The depth limit is a twig-rs addition (PHP recurses until it runs out of memory or stack); see
-    /// `reference/deviations.md`.
+    /// `reference/deviations.md`. It counts the frames of the renders this one runs inside of on the thread.
     pub(crate) fn enter(&mut self, program: &Arc<Program>, unit: UnitId) -> Result<(), Exception> {
-        if self.frames.len() >= self.max_depth {
+        let depth = self.base_depth + self.frames.len();
+        if depth >= self.max_depth {
             return Err(self.depth_error());
         }
         self.frames.push(ActiveFrame {
@@ -127,6 +140,7 @@ impl VmState {
             unit,
             ip: 0,
         });
+        RENDER_DEPTH.set(depth + 1);
         Ok(())
     }
 
@@ -161,9 +175,20 @@ impl VmState {
         result
     }
 
+    /// Checks a loop up the parents of a template (Twig's `MacroNamespace::resolve()` and `findDeclaredName()`) before
+    /// it takes a step up from `levels` levels: bounded by `max_depth` like [`up_to_parent`](Self::up_to_parent), where
+    /// PHP loops forever on a cycle of parents.
+    pub(crate) fn check_parent_level(&self, levels: usize) -> Result<(), Exception> {
+        if levels >= self.max_depth {
+            return Err(self.depth_error());
+        }
+        Ok(())
+    }
+
     /// Leaves the current unit.
     pub(crate) fn leave(&mut self) {
         self.frames.pop();
+        RENDER_DEPTH.set(self.base_depth + self.frames.len());
     }
 
     /// Records the instruction the current frame executes.
@@ -190,6 +215,13 @@ impl VmState {
             })
             .collect::<Vec<_>>()
             .into()
+    }
+}
+
+impl Drop for VmState {
+    /// The render ends (also when a panic unwinds through it): the renders below it are back at their depth.
+    fn drop(&mut self) {
+        RENDER_DEPTH.set(self.base_depth);
     }
 }
 
