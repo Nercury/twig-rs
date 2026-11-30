@@ -25,8 +25,8 @@ use crate::escaper::DefaultStrategy;
 use crate::extension::runtime::EscaperRuntime;
 use crate::extension::runtime::misc::constants::find_enum;
 use crate::extension::{
-    CoreExtension, CoreSettings, EscaperExtension, Extension, ExtensionSet, NodeVisitor,
-    TokenParser, TwigFilter, TwigFunction, TwigTest, UndefinedFilterCallback,
+    CoreExtension, CoreSettings, EscaperExtension, Extension, ExtensionSet, IntoExtension,
+    NodeVisitor, TokenParser, TwigFilter, TwigFunction, TwigTest, UndefinedFilterCallback,
     UndefinedFunctionCallback, UndefinedTestCallback, UndefinedTokenParserCallback,
 };
 use crate::lexer::LexerOptions;
@@ -833,13 +833,15 @@ impl Environment {
         f(write(&self.inner.parse).extensions_mut())
     }
 
-    /// Twig: `addExtension()`.
+    /// Twig: `addExtension()`: an extension (`add_extension(DebugExtension::new())`) or a shared one
+    /// (`Arc<dyn Extension>`, `Arc<E>`).
     ///
     /// # Errors
     ///
     /// Twig's `LogicException`s: `Unable to register extension "%s" as extensions have already been initialized.`,
     /// `Unable to register extension "%s" as it is already registered.`
-    pub fn add_extension(&self, extension: Arc<dyn Extension>) -> Result<()> {
+    pub fn add_extension(&self, extension: impl IntoExtension) -> Result<()> {
+        let extension = extension.into_extension();
         self.with_extensions_mut(|set| set.add_extension(extension))
     }
 

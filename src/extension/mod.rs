@@ -55,6 +55,31 @@ pub trait RegexValidator: Send + Sync {
     fn validate(&self, pattern: &[u8]) -> Option<String>;
 }
 
+/// What [`Environment::add_extension`](crate::Environment::add_extension) takes: an extension, or a shared one
+/// (`Arc<dyn Extension>`, `Arc<E>`).
+pub trait IntoExtension {
+    /// The shared extension.
+    fn into_extension(self) -> Arc<dyn Extension>;
+}
+
+impl<E: Extension> IntoExtension for E {
+    fn into_extension(self) -> Arc<dyn Extension> {
+        Arc::new(self)
+    }
+}
+
+impl<E: Extension> IntoExtension for Arc<E> {
+    fn into_extension(self) -> Arc<dyn Extension> {
+        self
+    }
+}
+
+impl IntoExtension for Arc<dyn Extension> {
+    fn into_extension(self) -> Arc<dyn Extension> {
+        self
+    }
+}
+
 /// An extension. Twig: `Twig\Extension\ExtensionInterface` / `AbstractExtension`.
 ///
 /// Twig's legacy `getOperators()` (deprecated since 3.21) is not supported: extensions contribute operators as

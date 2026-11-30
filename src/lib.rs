@@ -486,7 +486,7 @@
 //!     "{{ name|shout(times: 3) }} {{ greet('Bob') }} {{ 7 is prime ? 'prime' }}",
 //! )]));
 //! env.add_filter(
-//!     TwigFilter::from_fn("shout", [CallableParameter::optional("times", 1.into())], |call, args| {
+//!     TwigFilter::from_fn("shout", [CallableParameter::optional("times", 1)], |call, args| {
 //!         let [input, times] = args else { unreachable!("the input, then one value per parameter") };
 //!         // PHP's conversions, with PHP's warnings and errors
 //!         let input = convert::to_string(input, call.diagnostics())?.to_string_lossy().to_uppercase();
@@ -1159,14 +1159,43 @@ pub mod visitor;
 pub mod vm;
 
 pub use error::{Error, ErrorKind, Result};
-pub use extension::{TwigFilter, TwigFunction, TwigTest};
-pub use runtime::{Environment, EnvironmentOptions, Markup, TemplateWrapper};
+pub use extension::{
+    CallableParameter, DebugExtension, Extension, SandboxExtension, StringLoaderExtension,
+    TwigFilter, TwigFunction, TwigTest,
+};
+pub use loader::{ArrayLoader, ChainLoader, FilesystemLoader, Loader};
+pub use runtime::{Environment, EnvironmentOptions, Markup, SecurityPolicy, TemplateWrapper};
 pub use source::Source;
 /// The PHP value model (the `twig-value` crate): template contexts are [`value::Array`]s of [`value::Value`]s.
 pub use twig_value as value;
+pub use twig_value::object::{Object, ObjectBuilder};
 #[cfg(feature = "serde")]
 pub use twig_value::serde::to_value;
-pub use twig_value::{Array, Value};
+pub use twig_value::{Array, PhpString, Value};
+
+/// The names most programs use: `use twig::prelude::*;`.
+///
+/// The environment and its options, the loaders, data ([`Array`], [`Value`], [`Markup`], the [`context!`] macro,
+/// [`ObjectBuilder`] and the [`Object`] trait), callables ([`TwigFilter`], [`TwigFunction`], [`TwigTest`],
+/// [`CallableParameter`], [`Call`](extension::Call)) and the [`Extension`] trait. [`Error`] and [`Result`] stay out,
+/// so that they do not shadow a program's own.
+///
+/// ```
+/// use twig::prelude::*;
+///
+/// let env = Environment::new(ArrayLoader::new([("index", "Hello {{ name }}")]));
+/// assert_eq!(env.render("index", context! { name => "twig" })?, "Hello twig");
+/// # Ok::<(), twig::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::context;
+    pub use crate::extension::Call;
+    pub use crate::{
+        Array, ArrayLoader, CallableParameter, ChainLoader, Environment, EnvironmentOptions,
+        Extension, FilesystemLoader, Markup, Object, ObjectBuilder, TwigFilter, TwigFunction,
+        TwigTest, Value,
+    };
+}
 
 /// Serializes `value` into a template context (feature `serde`): `value` must serialize to a map, a struct or a
 /// sequence; the mapping of the serde data model onto PHP values is in [`value::serde`].

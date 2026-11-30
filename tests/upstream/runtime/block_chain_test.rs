@@ -78,7 +78,7 @@ fn policy(tags: &[&str], filters: &[&str], functions: &[&str]) -> Arc<SecurityPo
 /// `$twig->addExtension($sandbox = new SandboxExtension($policy, true))`.
 fn add_sandbox(twig: &Environment, policy: Arc<SecurityPolicy>) -> Arc<SandboxExtension> {
     let sandbox = Arc::new(SandboxExtension::new(policy, true));
-    twig.add_extension(Arc::clone(&sandbox) as _).unwrap();
+    twig.add_extension(Arc::clone(&sandbox)).unwrap();
     sandbox
 }
 

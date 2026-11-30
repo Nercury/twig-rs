@@ -88,6 +88,22 @@ impl Markup {
         Value::Object(Markup::create(content, Some(charset.into()), None))
     }
 
+    /// Trusted HTML as a value that auto-escaping leaves alone: `new Markup($content, 'UTF-8')`, safe for every
+    /// strategy, as Twig's captures and macros make it. The content is the HTML itself and must not hold
+    /// untrusted data.
+    ///
+    /// ```
+    /// use twig::{ArrayLoader, Environment, Markup, context};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([("index", "{{ icon }} {{ text }}")]));
+    /// let context = context! { icon => Markup::html("<i class=\"star\"></i>"), text => "<i>" };
+    /// assert_eq!(env.render("index", context)?, "<i class=\"star\"></i> &lt;i&gt;");
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    pub fn html(content: impl Into<PhpString>) -> Value {
+        Markup::new_value(content.into(), "UTF-8")
+    }
+
     fn init(&self, content: PhpString, charset: Option<PhpString>, safe: Value) {
         self.properties.set(b"content", Value::String(content));
         self.properties
