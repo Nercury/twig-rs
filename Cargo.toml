@@ -79,6 +79,9 @@ workspace = true
 
 [workspace]
 members = ["crates/*"]
+# The web framework examples are a workspace of their own (examples-web/README.md): their dependencies stay out of
+# this workspace's lock file, checks and MSRV.
+exclude = ["examples-web"]
 resolver = "3"
 
 [workspace.package]

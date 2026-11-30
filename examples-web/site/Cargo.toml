@@ -1,0 +1,15 @@
+[package]
+name = "site"
+description = "The framework-free part of the twig-rs web examples: the environment, the Symfony-style helpers, the request context, error pages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+twig.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

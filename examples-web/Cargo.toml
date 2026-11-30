@@ -1,0 +1,23 @@
+# Web framework examples for twig-rs (README.md). A workspace of its own, excluded from the main one: axum, actix-web
+# and tokio stay out of twig's lock file and checks, and the frameworks' compiler requirement (actix-web needs 1.89)
+# stays out of twig's MSRV.
+
+[workspace]
+members = ["site"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "BSD-3-Clause"
+publish = false
+
+[workspace.dependencies]
+# The twig-rs of this repository.
+twig = { path = ".." }
+site = { path = "site" }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
