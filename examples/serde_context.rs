@@ -1,8 +1,8 @@
-//! Template data from anything that implements serde's `Serialize` (feature `serde`): structs and maps become PHP
+//! Template data from anything that implements serde's `Serialize` (the default feature `serde`): structs and maps become PHP
 //! arrays, sequences become lists, `None` becomes `null`, enums use serde_json's external tagging.
 //!
 //! ```bash
-//! cargo run --example serde_context --features serde
+//! cargo run --example serde_context
 //! ```
 
 #[cfg(feature = "serde")]
@@ -91,7 +91,5 @@ fn main() -> twig::Result<()> {
 
 #[cfg(not(feature = "serde"))]
 fn main() {
-    eprintln!(
-        "this example needs the `serde` feature: cargo run --example serde_context --features serde"
-    );
+    eprintln!("this example needs the `serde` feature, which `--no-default-features` turns off");
 }

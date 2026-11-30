@@ -5,8 +5,10 @@ done); nothing here may change template behaviour.
 
 ## API ergonomics
 
-Open: a derive macro for `Object`, once someone needs one (the guide's hand-written `Object` and `ObjectBuilder`
-cover host objects). Changes here also update the guide in the crate documentation (`src/lib.rs`), the examples and
+Done (research/onboarding.md R13–R16): typed filters, functions and tests (`TwigFilter::typed` & co., PHP's
+coercion of typed closure parameters), `Markup::html()`, root re-exports and `twig::prelude`, `add_extension()` taking
+an extension by value, and `serde` as a default feature. Open: a derive macro for `Object`, once someone needs one (the
+guide's hand-written `Object` and `ObjectBuilder` cover host objects). Changes here also update the guide in the crate documentation (`src/lib.rs`), the examples and
 the README.
 
 ## Quality

@@ -159,7 +159,7 @@
 //! # Ok::<(), twig::Error>(())
 //! ```
 //!
-//! With the `serde` feature, `twig::to_context` makes a context of anything that implements serde's `Serialize` and
+//! With the `serde` feature (on by default), `twig::to_context` makes a context of anything that implements serde's `Serialize` and
 //! serializes to a struct or a map (its fields become the variables), and `twig::to_value` makes a single value:
 //! structs and maps become arrays, sequences lists, `None` and unit `null`, and enums follow serde_json's external
 //! tagging (the `serde` module of [`value`] has the mapping).
@@ -1223,7 +1223,7 @@ pub mod prelude {
     };
 }
 
-/// Serializes `value` into a template context (feature `serde`): `value` must serialize to a map, a struct or a
+/// Serializes `value` into a template context (feature `serde`, on by default): `value` must serialize to a map, a struct or a
 /// sequence; the mapping of the serde data model onto PHP values is in [`value::serde`].
 ///
 /// ```

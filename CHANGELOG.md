@@ -34,8 +34,8 @@ bug.
     functions, on twig-timelib.
   - `twig-iconv` (optional, LGPL-2.1-or-later): glibc 2.41's `iconv()` for every charset it converts.
 - Cargo features of `twig`:
-  - `serde`: `twig::to_context` and `twig::to_value` turn anything that implements serde's `Serialize` into template
-    data.
+  - `serde` (default): `twig::to_context` and `twig::to_value` turn anything that implements serde's `Serialize` into
+    template data; `default-features = false` builds twig without serde.
   - `glibc-iconv`: twig-iconv becomes the default charset converter of environments (the `convert_encoding` filter,
     escaping with a non-UTF-8 charset), with the clean-room converter for the charsets twig-iconv does not port (EUC-TW,
     JOHAB). Without it, environments use twig-value's clean-room converter for UTF-8, UTF-16, UTF-32, UCS-2, UCS-4,

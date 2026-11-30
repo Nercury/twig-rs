@@ -103,11 +103,11 @@ Version 0.2.0 is not on crates.io yet. Until it is, depend on the repository:
 ```toml
 [dependencies]
 twig = { git = "https://github.com/Nercury/twig-rs" }
-# or, with `twig::to_context` and `twig::to_value` for data that implements serde's `Serialize`:
-# twig = { git = "https://github.com/Nercury/twig-rs", features = ["serde"] }
+# or, without serde (the default feature `serde` gives `twig::to_context` and `twig::to_value`):
+# twig = { git = "https://github.com/Nercury/twig-rs", default-features = false }
 ```
 
-Once published, this becomes `twig = "0.2"` (`features = ["serde"]` as above). Changes between versions are listed
+Once published, this becomes `twig = "0.2"` (`default-features = false` as above). Changes between versions are listed
 in [`CHANGELOG.md`](CHANGELOG.md).
 
 Building needs Rust 1.88 or newer and a C compiler (PCRE2 is compiled from the sources PHP bundles).
@@ -163,7 +163,7 @@ cargo run --example custom_filter                    # filters made of Rust clos
 cargo run --example extension                        # an Extension with filters, a global and a tag
 cargo run --example custom_node                      # a tag of its own node class, compiled with lltl::Compiler
 cargo run --example sandbox                          # untrusted templates under a strict security policy
-cargo run --example serde_context --features serde   # template data from serde
+cargo run --example serde_context                    # template data from serde
 cargo run --example lex_tokens                       # the tokens of templates/fos_login.html.twig
 cargo run --example parse_nodes -- '{% for user in users %}{{ user.name|upper }}{% endfor %}'
 ```

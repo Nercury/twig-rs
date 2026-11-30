@@ -26,12 +26,13 @@ include = [
     "/NOTICE",
 ]
 
-[package.metadata.docs.rs]
-# `twig::to_context` and `twig::to_value`. Not `glibc-iconv`: the documented API is the default build's.
-features = ["serde"]
+# docs.rs documents the default features (`serde` included). Not `glibc-iconv`: the documented API is the default
+# build's.
 
 [features]
-# `twig::to_value` / `twig::to_context`: template data from anything that implements serde's `Serialize`.
+default = ["serde"]
+# `twig::to_value` / `twig::to_context`: template data from anything that implements serde's `Serialize`. On by
+# default; `default-features = false` builds twig without serde.
 serde = ["twig-value/serde"]
 # glibc's exact iconv() for every charset (crate twig-iconv, LGPL-2.1-or-later) as the default charset converter of
 # environments, instead of twig-value's clean-room converter for the Unicode charsets, ASCII and ISO-8859-1.

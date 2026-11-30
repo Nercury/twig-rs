@@ -10,12 +10,13 @@
   cargo +stable fmt --check
   cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
   cargo +stable test --workspace --all-features
+  cargo +stable test --workspace --no-default-features        # without serde
   RUSTDOCFLAGS=-Dwarnings cargo +stable doc --workspace --no-deps --all-features
   cargo +1.88 check --workspace --all-targets --all-features   # MSRV
   cargo deny check                                               # licences, advisories (cargo install cargo-deny)
   ```
 
-  Without `--all-features` the default build must pass too (`cargo +stable test --workspace`). The test suite never
+  Without `--all-features` the default build must pass too (`cargo +stable test --workspace`, and its clippy run). The test suite never
   needs Docker; only regenerating oracle vectors and fuzzing do.
 - `unsafe` is forbidden workspace-wide except in `twig-pcre`, which wraps the PCRE2 C library.
 
