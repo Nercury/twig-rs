@@ -274,33 +274,37 @@ impl Clone for ArrayData {
 
 impl Drop for ArrayData {
     /// Frees the table: its entries drop in place, which frees the nested tables it owns recursively, while the
-    /// stack has [room](crate::stack::RED_ZONE); below that, the nested tables it owns are emptied in a loop, so an
-    /// array nested to any depth (a template builds one in a loop, `{% set a = [a] %}`) is dropped within the red zone.
-    /// PHP frees nested arrays recursively (`zend_array_destroy()`) and crashes somewhere past 100,000 levels.
-    /// Objects among the entries free what they hold through [`ObjectRef`](crate::ObjectRef)'s drop, which grows the
-    /// stack when it runs low.
+    /// stack has [room](crate::stack::RED_ZONE); below that, the nested tables are emptied in a loop, so an array
+    /// nested to any depth (a template builds one in a loop, `{% set a = [a] %}`, or one sharing its tables,
+    /// `{% set a = [a, a] %}`) is dropped within the red zone. PHP frees nested arrays recursively
+    /// (`zend_array_destroy()`) and crashes somewhere past 100,000 levels. Objects among the entries free what they
+    /// hold through [`ObjectRef`](crate::ObjectRef)'s drop, which grows the stack when it runs low.
     fn drop(&mut self) {
         if crate::stack::has_room() {
             return;
         }
         let mut pending: Vec<Arc<ArrayData>> = Vec::new();
-        take_owned_tables(&mut self.entries, &mut pending);
-        while let Some(mut table) = pending.pop() {
-            if let Some(data) = Arc::get_mut(&mut table) {
-                take_owned_tables(&mut data.entries, &mut pending);
+        take_nested_tables(&mut self.entries, &mut pending);
+        while let Some(table) = pending.pop() {
+            // the last handle of a table empties it here (whichever handle that is: a table shared by entries, a
+            // DAG, becomes unique once the other handles are gone), and the table drops without a nested table
+            if let Some(mut data) = Arc::into_unique(table) {
+                take_nested_tables(&mut data.entries, &mut pending);
             }
-            // the table drops here, without a nested table of its own left
         }
         // the remaining entries drop in place
     }
 }
 
-/// Moves the non-empty tables of nested arrays whose last owner `entries` are to `pending` (their entries become
-/// `None`); every other entry stays where it is.
+/// Moves the non-empty tables of the nested arrays of `entries` to `pending` (their entries become `None`), shared
+/// or not; every other entry stays where it is.
 #[inline]
-fn take_owned_tables(entries: &mut [Option<(ArrayKey, Value)>], pending: &mut Vec<Arc<ArrayData>>) {
+fn take_nested_tables(
+    entries: &mut [Option<(ArrayKey, Value)>],
+    pending: &mut Vec<Arc<ArrayData>>,
+) {
     for entry in entries {
-        if matches!(entry, Some((_, Value::Array(Array(table)))) if table.is_unique() && !table.entries.is_empty())
+        if matches!(entry, Some((_, Value::Array(Array(table)))) if !table.entries.is_empty())
             && let Some((_, Value::Array(Array(table)))) = entry.take()
         {
             pending.push(table);
@@ -1272,6 +1276,32 @@ mod tests {
                 let mut inner = Array::new();
                 inner.insert(0, Value::Int(1));
                 assert!(shared.identical(&Value::Array(Array::from_values([Value::Array(inner)]))));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn nested_arrays_sharing_their_tables_drop_without_recursion() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(|| {
+                // each level holds the one below twice: the table becomes unique once the first handle is gone
+                let mut a = Value::Array(Array::new());
+                for _ in 0..1_000_000 {
+                    a = Value::Array(Array::from_values([a.clone(), a]));
+                }
+                drop(a);
+                let mut a = Value::Array(Array::from_values([Value::Int(1)]));
+                for _ in 0..100_000 {
+                    let mut table = Array::new();
+                    table.insert("x", a.clone());
+                    table.insert("y", Value::Int(2));
+                    table.insert("z", a);
+                    a = Value::Array(table);
+                }
+                drop(a);
             })
             .unwrap()
             .join()
