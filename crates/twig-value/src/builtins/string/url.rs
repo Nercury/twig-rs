@@ -173,7 +173,9 @@ impl QueryBuilder<'_> {
                 },
                 Value::Null | Value::Array(_) => unreachable!("handled by the caller"),
             }
-            return Ok(());
+            // every pair repeats the prefix of its table, so the output of nested tables grows with the square of
+            // their depth: PHP stops at its memory limit
+            return crate::builtins::format::check_alloc(self.out.len());
         }
     }
 
@@ -288,6 +290,10 @@ impl QueryBuilder<'_> {
 /// (`arg_separator.output`); keys and values are encoded with `rawurlencode()` when
 /// `encoding_type` is [`PHP_QUERY_RFC3986`] (compared after truncation to a C `int`) and with
 /// `urlencode()` otherwise.
+///
+/// An output growing past 128 MiB (nested tables repeat their prefix in every pair) fails with
+/// PHP's `Allowed memory size of 134217728 bytes exhausted (tried to allocate N bytes)`, N being
+/// the size of the string holding the output written so far; PHP stops at its `memory_limit`.
 pub fn build_query(
     data: &Value,
     numeric_prefix: &[u8],
@@ -395,6 +401,30 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    /// `[1, [1, [...]]]`: every pair repeats the prefix of its table, so the output grows with the square of the
+    /// depth; past 128 MiB it fails as PHP does at its memory limit (PHP with 128M, which also holds the copies of
+    /// its buffers, already fails at 4,000 levels: 56 MB of output).
+    #[test]
+    fn quadratic_output_stops_at_the_memory_limit() {
+        let nested = |n: usize| {
+            let mut value = Value::Array(crate::array::Array::new());
+            for _ in 0..n {
+                value = Value::Array(crate::array::Array::from_values([Value::Int(1), value]));
+            }
+            value
+        };
+        let mut d = Vec::new();
+        let query = build_query(&nested(3_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap();
+        assert_eq!(query.len(), 31_501_499);
+        let error = build_query(&nested(7_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap_err();
+        assert!(
+            error.to_string().starts_with(
+                "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
+            ),
+            "{error}"
+        );
     }
 
     #[test]

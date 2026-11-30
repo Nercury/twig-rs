@@ -24,6 +24,11 @@
 //! malformed mangled property names (`zend_unmangle_property_name_ex()`), the `var_export`
 //! recursion warning, and whatever the objects' property handlers report.
 //!
+//! `var_dump` refuses to write more than 128 MiB with PHP's `Allowed memory size of 134217728 bytes
+//! exhausted (tried to allocate N bytes)` (N: the size of the string holding the output written so
+//! far), as the output of nested arrays grows with the square of their depth; PHP stops at its
+//! `memory_limit`.
+//!
 //! Nested values are walked recursively with [stack growth](crate::stack) at every level, so any
 //! depth is dumped. `var_dump` checks PHP's C stack before each element (`ZEND_CHECK_STACK_LIMIT`)
 //! and prints `nesting level too deep` in its place when it runs low, which happens on the oracle
@@ -233,6 +238,9 @@ impl<'o, 'd> Dumper<'o, 'd> {
 
     /// Port of `php_var_dump()`.
     fn var_dump(&mut self, v: &Value, level: usize) -> PhpResult<()> {
+        // the output of nested arrays grows with the square of their depth (each line is indented): PHP stops at
+        // its memory limit
+        crate::builtins::format::check_alloc(self.out.len())?;
         if level > 1 {
             self.spaces(level - 1);
         }
@@ -259,7 +267,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
                 crate::stack::ensure_sufficient_stack(|| self.dump_object(o, level))?
             }
         }
-        Ok(())
+        crate::builtins::format::check_alloc(self.out.len())
     }
 
     fn dump_array(&mut self, a: &Array, level: usize) -> PhpResult<()> {
@@ -270,6 +278,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
             if self.nesting_too_deep(level) {
                 self.spaces(level + 1);
                 self.put(b"nesting level too deep");
+                crate::builtins::format::check_alloc(self.out.len())?;
                 continue;
             }
             self.spaces(level + 1);
@@ -339,7 +348,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
         if self.nesting_too_deep(level) {
             self.spaces(level + 1);
             self.put(b"nesting level too deep");
-            return Ok(());
+            return crate::builtins::format::check_alloc(self.out.len());
         }
         self.spaces(level + 1);
         match &e.key {
@@ -656,6 +665,30 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "array(1) {\n  [0]=>\n  array(2) {\n    nesting level too deep    nesting level too deep  }\n}\n"
+        );
+    }
+
+    /// The output of nested arrays grows with the square of their depth; past 128 MiB it fails as PHP does at its
+    /// memory limit (PHP with 128M, which also holds a copy of the output, already fails at 5,000 levels: 75 MB).
+    #[test]
+    fn quadratic_output_stops_at_the_memory_limit() {
+        let nested = |n: usize| {
+            let mut value = Value::Array(Array::new());
+            for _ in 0..n {
+                value = Value::Array(Array::from_values([value]));
+            }
+            value
+        };
+        assert_eq!(
+            var_dump(&nested(3_000), &mut Vec::new()).unwrap().len(),
+            27_066_013
+        );
+        let error = var_dump(&nested(7_000), &mut Vec::new()).unwrap_err();
+        assert!(
+            error.to_string().starts_with(
+                "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
+            ),
+            "{error}"
         );
     }
 
