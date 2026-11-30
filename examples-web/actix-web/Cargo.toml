@@ -1,0 +1,17 @@
+[package]
+name = "example-actix-web"
+description = "The twig-rs example site on actix-web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+site.workspace = true
+twig.workspace = true
+actix-web.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
