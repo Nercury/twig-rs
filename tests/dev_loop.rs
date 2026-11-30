@@ -33,7 +33,16 @@ impl TempDir {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("template directory");
         }
-        fs::write(path, code).expect("template written");
+        // replace the file at once, as editors and deployments do: a render running at the same time sees either
+        // the old or the new code, never a file truncated half-way through the write
+        let tmp = path.with_extension("tmp-write");
+        fs::write(&tmp, code).expect("template written");
+        let mut tries = 0;
+        while let Err(error) = fs::rename(&tmp, &path) {
+            tries += 1;
+            assert!(tries < 100, "template replaced: {error}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     fn env(&self, options: EnvironmentOptions) -> Environment {

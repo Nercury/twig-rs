@@ -965,7 +965,7 @@
 //! An environment compiles each template once and keeps it, so in production loading a template costs a lookup. In
 //! development, [`EnvironmentOptions::auto_reload`] (on by default when `debug` is, as in Twig) makes every load of a
 //! template by name ask the loader whether the template changed since it was compiled
-//! ([`Loader::is_fresh`](loader::Loader::is_fresh); a `stat` of the file for a `FilesystemLoader`, whose
+//! ([`Loader::is_fresh`]; a `stat` of the file for a `FilesystemLoader`, whose
 //! modification time must be before the time of the compilation) and compile it again if it did. Template objects
 //! that hold on to other templates (the traits of `{% use %}`, a resolved parent) are constructed again when one of
 //! those changed, so an edit of a page, a layout, an include, imported macros, a `use`d or an embedded template shows
@@ -1008,7 +1008,7 @@
 //!   [`set_paths`](loader::FilesystemLoader::set_paths)), or with a new environment. A deleted template keeps its
 //!   path: loading it fails with the warning of `filemtime()` (as an error).
 //! - Other loaders reload when their [`is_fresh`](loader::Loader::is_fresh) says so; an
-//!   [`ArrayLoader`](loader::ArrayLoader) changed with `set_template` always gives the new code, because its cache key
+//!   [`ArrayLoader`] changed with `set_template` always gives the new code, because its cache key
 //!   holds the code, and `auto_reload` makes template objects holding on to the old template follow.
 //!
 //! # Sandbox
