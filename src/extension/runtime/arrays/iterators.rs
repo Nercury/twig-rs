@@ -201,7 +201,21 @@ impl Object for DualIterator {
         &self.class
     }
 
+    /// A method of the object, with stack growth: the inner iterator may be another of these objects, in chains as
+    /// long as a template makes them (`c|filter(...)` in a loop gives two objects per filter).
     fn call(
+        &self,
+        this: &ObjectRef,
+        method: &str,
+        args: CallArgs,
+        diag: &mut dyn Diagnostics,
+    ) -> PhpResult<Value> {
+        crate::stack::ensure_sufficient_stack(|| self.call_in_place(this, method, args, diag))
+    }
+}
+
+impl DualIterator {
+    fn call_in_place(
         &self,
         this: &ObjectRef,
         method: &str,
