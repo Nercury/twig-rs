@@ -169,7 +169,9 @@ impl fmt::Display for ThrowableClass {
 
 /// A thrown PHP exception: class + verbatim message (+ optional previous exception and an opaque
 /// payload that lets embedding code carry its own error through value-level calls).
-#[derive(Clone)]
+///
+/// A chain of previous exceptions is cloned and dropped in a loop, so it may be as long as PHP makes it (a
+/// `__toString()` chain at PHP's stack limit throws some 9,000 nested `TypeError`s) or the host does.
 pub struct PhpError {
     class: ThrowableClass,
     message: PhpString,
@@ -266,13 +268,57 @@ impl PhpError {
     }
 }
 
+impl Clone for PhpError {
+    fn clone(&self) -> Self {
+        let shallow = |e: &PhpError, previous| PhpError {
+            class: e.class.clone(),
+            message: e.message.clone(),
+            previous,
+            payload: e.payload.clone(),
+        };
+        if self.previous.is_none() {
+            return shallow(self, None);
+        }
+        // the chain from the innermost exception out
+        let mut chain = Vec::new();
+        let mut e = self;
+        while let Some(previous) = &e.previous {
+            chain.push(e);
+            e = previous;
+        }
+        let mut cloned = shallow(e, None);
+        for e in chain.into_iter().rev() {
+            cloned = shallow(e, Some(Box::new(cloned)));
+        }
+        cloned
+    }
+}
+
+impl Drop for PhpError {
+    fn drop(&mut self) {
+        let mut previous = self.previous.take();
+        while let Some(mut e) = previous {
+            previous = e.previous.take();
+        }
+    }
+}
+
+/// The `Debug` of a previous exception, with stack growth.
+struct Grown<'a>(&'a PhpError);
+
+impl fmt::Debug for Grown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        crate::stack::ensure_sufficient_stack(|| self.0.fmt(f))
+    }
+}
+
 impl fmt::Debug for PhpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut d = f.debug_struct("PhpError");
         d.field("class", &self.class.name())
             .field("message", &self.message);
         if let Some(prev) = &self.previous {
-            d.field("previous", prev);
+            d.field("previous", &Grown(prev));
         }
         if self.payload.is_some() {
             d.field("payload", &"..");
@@ -314,5 +360,47 @@ mod tests {
             e.to_string(),
             "TypeError: Unsupported operand types: string + int"
         );
+    }
+
+    #[test]
+    fn long_chains_of_previous_exceptions() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(|| {
+                let mut e = PhpError::error("leaf").with_payload(Arc::new(7u8));
+                for i in 0..1_000_000 {
+                    e = PhpError::type_error(format!("level {i}")).with_previous(e);
+                }
+                let copy = e.clone();
+                drop(e);
+                let mut depth = 0;
+                let mut inner = &copy;
+                while let Some(previous) = inner.previous() {
+                    depth += 1;
+                    inner = previous;
+                }
+                assert_eq!(depth, 1_000_000);
+                assert_eq!(inner.message_lossy(), "leaf");
+                assert_eq!(*inner.class(), ThrowableClass::Error);
+                assert!(inner.payload().is_some());
+                assert_eq!(copy.message_lossy(), "level 999999");
+                drop(copy);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        // the Debug of a chain grows the stack (less output: a shorter chain)
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut e = PhpError::error("leaf");
+                for i in 0..10_000 {
+                    e = PhpError::error(format!("level {i}")).with_previous(e);
+                }
+                assert!(format!("{e:?}").contains("\"leaf\""));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

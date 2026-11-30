@@ -422,9 +422,28 @@ impl fmt::Debug for Error {
             .field("line", &inner.line)
             .field("column", &inner.column)
             .field("source", &inner.source.as_ref().map(Source::name))
-            .field("previous", &inner.previous)
+            .field("previous", &Grown(&inner.previous))
             .field("php", &inner.php)
             .finish()
+    }
+}
+
+/// The `Debug` of a previous error with stack growth: a chain of previous errors is as long as the host makes it.
+struct Grown<'a, T>(&'a T);
+
+impl<T: fmt::Debug> fmt::Debug for Grown<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        crate::stack::ensure_sufficient_stack(|| self.0.fmt(f))
+    }
+}
+
+impl Drop for Inner {
+    /// Drops the previous error with stack growth: the last handle of an error may hold the last handle of its
+    /// previous error, and so on down a chain as long as the host makes it.
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous.take() {
+            crate::stack::ensure_sufficient_stack(|| drop(previous));
+        }
     }
 }
 
