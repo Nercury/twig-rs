@@ -23,11 +23,11 @@
 //! - [Autoescaping](#autoescaping);
 //! - [Extending Twig](#extending-twig): [filters, functions and tests](#filters-functions-and-tests),
 //!   [extensions](#extensions), [tags](#tags), [node classes](#node-classes);
-//! - [Loaders](#loaders);
+//! - [Loaders](#loaders), [reloading templates](#reloading-templates) edited on disk;
 //! - [Sandbox](#sandbox);
 //! - [Templates from Rust](#templates-from-rust): loaded templates, block chains, macros, attribute access and
 //!   Twig's core helpers, runtimes created when needed, globals per request;
-//! - [Errors and diagnostics](#errors-and-diagnostics);
+//! - [Errors and diagnostics](#errors-and-diagnostics): error reports with source excerpts, PHP warnings;
 //! - [Thread safety](#thread-safety);
 //! - [How it works](#how-it-works): the pipeline and the modules.
 //!
@@ -960,6 +960,57 @@
 //! # Ok::<(), twig::Error>(())
 //! ```
 //!
+//! ## Reloading templates
+//!
+//! An environment compiles each template once and keeps it, so in production loading a template costs a lookup. In
+//! development, [`EnvironmentOptions::auto_reload`] (on by default when `debug` is, as in Twig) makes every load of a
+//! template by name ask the loader whether the template changed since it was compiled
+//! ([`Loader::is_fresh`](loader::Loader::is_fresh); a `stat` of the file for a `FilesystemLoader`, whose
+//! modification time must be before the time of the compilation) and compile it again if it did. Template objects
+//! that hold on to other templates (the traits of `{% use %}`, a resolved parent) are constructed again when one of
+//! those changed, so an edit of a page, a layout, an include, imported macros, a `use`d or an embedded template shows
+//! on the next render, without restarting the server. Off (the default without `debug`), templates are never checked.
+//!
+//! ```
+//! # fn main() -> twig::Result<()> {
+//! # let dir = std::env::temp_dir().join(format!("twig-rs-guide-reload-{}", std::process::id()));
+//! # std::fs::create_dir_all(&dir).unwrap();
+//! use twig::loader::FilesystemLoader;
+//! use twig::{Array, Environment, EnvironmentOptions};
+//!
+//! std::fs::write(dir.join("page.twig"), "{% include 'header.twig' %} v1").unwrap();
+//! std::fs::write(dir.join("header.twig"), "<h1>Site</h1>").unwrap();
+//! let loader = FilesystemLoader::new([dir.to_string_lossy().into_owned()])?;
+//! let env = Environment::with_options(
+//!     loader,
+//!     EnvironmentOptions { debug: cfg!(debug_assertions), auto_reload: Some(true), ..Default::default() },
+//! );
+//! assert_eq!(env.render("page.twig", Array::new())?, "<h1>Site</h1> v1");
+//!
+//! std::fs::write(dir.join("header.twig"), "<h1>New site</h1>").unwrap();
+//! assert_eq!(env.render("page.twig", Array::new())?, "<h1>New site</h1> v1");
+//! # std::fs::remove_dir_all(&dir).unwrap();
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! What to know:
+//!
+//! - The check costs a call of the loader per template load (an include in a loop asks every time), a template is
+//!   compiled again only when its code changed, and the old compiled code is freed when no template object uses it
+//!   any more.
+//! - A [`TemplateWrapper`] the host keeps (from [`Environment::load`]) keeps the template it was loaded with; load
+//!   templates by name for each render to see edits.
+//! - A `FilesystemLoader` remembers the paths it found and the names it did not find for as long as it lives, as one
+//!   Twig loader object does: a template created after a render failed with `Template "x" is not defined.` is found
+//!   once a path is added or the paths are set again
+//!   ([`FilesystemLoader::add_path`](loader::FilesystemLoader::add_path),
+//!   [`set_paths`](loader::FilesystemLoader::set_paths)), or with a new environment. A deleted template keeps its
+//!   path: loading it fails with the warning of `filemtime()` (as an error).
+//! - Other loaders reload when their [`is_fresh`](loader::Loader::is_fresh) says so; an
+//!   [`ArrayLoader`](loader::ArrayLoader) changed with `set_template` always gives the new code, because its cache key
+//!   holds the code, and `auto_reload` makes template objects holding on to the old template follow.
+//!
 //! # Sandbox
 //!
 //! Templates written by untrusted authors are rendered through a [`Sandbox`](runtime::Sandbox) (Twig 3.29's
@@ -1025,7 +1076,7 @@
 //! - **Long-running processes.** [`Environment::reset_globals`] makes the environment ask the extensions for their
 //!   globals again (between two requests, say), and [`Environment::is_template_fresh`] tells whether a template
 //!   compiled at a given time is still fresh (Twig's `auto_reload` check: the loader's
-//!   [`is_fresh`](loader::Loader::is_fresh)).
+//!   [`is_fresh`](loader::Loader::is_fresh), which [reloading templates](#reloading-templates) asks on every load).
 //!
 //! ```
 //! use twig::runtime::BlockChain;

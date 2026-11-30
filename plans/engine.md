@@ -218,6 +218,23 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
   the loader of the program's first instance (taken in `Environment::construct()`, Twig's `$this->loader`) or, while
   the program has none, the loader it was compiled with, and giving `''` when that loader throws. The path is kept
   per program, where Twig keeps it per instance (`reference/deviations.md`, "Lazily resolved template paths").
+- Error excerpts: `strip_code()` (the body of `without_code()`) keeps the file's code with the sources it strips
+  (`Source::with_retained_code()`, one `Arc<[u8]>` per file shared by its embedded programs), invisible to
+  `Source::code()`; `Error::source_excerpt()` and the report of `{:#}`/`{:?}` read it through
+  `Source::excerpt_code()`, so excerpts work without `debug`.
+- Template cache and `auto_reload` (Twig's `loadTemplate()` with `isAutoReload()`/`isTemplateFresh()`): `programs`
+  maps a class to `Compiled { family, compiled_at, by_name }` (`compiled_at`: Unix seconds taken before the loader is
+  asked for the source, standing for the cache file's timestamp; `by_name`: false for `createTemplate()` classes,
+  whose code is in their key). `auto_reload` is an `AtomicBool` read once per load; off, loading is unchanged. On:
+  `load_template_index()` calls `refresh()` (extensions' last modification and `Loader::is_fresh()` against
+  `compiled_at`; a stale file is read again and compiled again unless its code equals the compiled code, which only
+  moves `compiled_at`), and `load_class()` uses a cached instance only if `is_current()`: its family is the
+  class's compiled file and every template it holds (`Template::held_templates()`: the trait templates its
+  constructor loaded, its resolved parent) still has the class its name gives, refreshed, and is current itself
+  (recursively, with a visited set). A stale instance is constructed again and replaces the cached one; replaced
+  instances go to `retired` until the next recompilation, because macro namespaces hold their template weakly and a
+  render may still use them. `load_own()` (embedded templates and a template using itself as a trait) constructs
+  from the caller's own file, uncached, when that file was replaced meanwhile.
 - `composition`: `yield_template` (`Template::yield()`), `get_parent`, `yield_block` (with `$templateContext`),
   `yield_parent_block`, `render_block`, `render_parent_block`, `has_block`, `block_names`, `load`
   (`Template::load()`: `string|TemplateWrapper|array` coercion, own class family, error source/line rules),
@@ -357,6 +374,10 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
   `render_sandboxed()`). Composition topics run each case in its own PHP process with a filesystem cache, load only
   the main template first (`load_all: false`), and set strict policies and allowed tests after loading, as their
   `data_php` does.
+- `tests/dev_loop.rs`: error reports and `Error::source_excerpt()` (with and without `debug`, line breaks, long lines,
+  previous errors), `auto_reload` on templates written to a temporary directory (edits of the page, its layout, an
+  include, a `use`d template, an embedded template's parent and imported macros; syntax errors until fixed; files
+  rewritten unchanged; held wrappers; off and switched at runtime; `ArrayLoader` changes; threads), `Array::extend`.
 - `tests/engine_api.rs`: environment lifecycle, cache, string templates, sinks, diagnostics policies, host callables,
   depth limits, threads, the block API, wrappers as values, template recursion limits and native stack use, sandbox
   toggles across errors and threads, custom and source policies, and the integration hooks (oracle-verified):

@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -89,7 +89,8 @@ impl fmt::Display for Notice {
 /// The options of an environment, with Twig's names and defaults (`Environment::__construct()`,
 /// TWIG/src/Environment.php).
 ///
-/// Twig's `cache` option has no equivalent: compiled programs are kept in memory per environment.
+/// Twig's `cache` option has no equivalent: compiled programs are kept in memory per environment (with `auto_reload`,
+/// the time a template was compiled stands for the timestamp of its cache file).
 #[derive(Debug, Clone)]
 pub struct EnvironmentOptions {
     /// `debug` (default `false`).
@@ -101,7 +102,13 @@ pub struct EnvironmentOptions {
     /// `autoescape` (default `html`): a strategy name (`name` guesses it from the template name), `false`, or a
     /// callback; given to the `EscaperExtension`.
     pub autoescape: DefaultStrategy,
-    /// `auto_reload` (default: follows `debug`).
+    /// `auto_reload` (default: follows `debug`): compile a template again when its source changed since it was
+    /// compiled. Each load of a template by name then asks the loader whether the template is still fresh
+    /// ([`Environment::is_template_fresh`] with the time it was compiled; for a `FilesystemLoader`, a `stat` of the
+    /// file) and compiles it again if not; a cached template object is used again only while the templates it holds
+    /// on to (its traits, its resolved parent) are current, so edits of layouts, includes, imported macros, `use`d and
+    /// embedded templates show on the next render. Off, a template is compiled once for the life of the environment
+    /// and loading costs nothing more. See [Reloading templates](crate#reloading-templates).
     pub auto_reload: Option<bool>,
     /// `optimizations` (default `-1`, all).
     pub optimizations: i64,
@@ -212,7 +219,6 @@ struct Options {
     charset: PhpString,
     strict_variables: bool,
     autoescape: DefaultStrategy,
-    auto_reload: bool,
     optimizations: i64,
     use_yield: bool,
     max_depth: usize,
@@ -234,8 +240,13 @@ struct Inner {
     globals: Mutex<Globals>,
     /// The class keys met so far, each with the id that stands for it in `programs` and `templates`.
     classes: RwLock<KeyMap<ClassId>>,
+    /// `auto_reload` (read on every load, so kept apart from the other options).
+    auto_reload: AtomicBool,
     /// The compiled files (template class families) by class.
-    programs: RwLock<IdMap<ClassId, Arc<Program>>>,
+    programs: RwLock<IdMap<ClassId, Compiled>>,
+    /// Template instances that `auto_reload` replaced since a template was last compiled again: kept alive until
+    /// then, for the renders that may still use them (a macro namespace holds its template weakly).
+    retired: Mutex<Vec<Arc<Template>>>,
     /// The template instances by class and embedded-template index (Twig's class names, with `___N` for embedded
     /// templates).
     templates: RwLock<IdMap<InstanceKey, Arc<Template>>>,
@@ -271,6 +282,44 @@ pub(crate) struct ClassId(u64);
 
 /// A template class: its family and, for an embedded template, its index (`___N`).
 type InstanceKey = (ClassId, Option<i64>);
+
+/// Template instances by address (the instances `auto_reload` checked).
+type PtrSet = HashSet<usize, foldhash::fast::RandomState>;
+
+/// The program of the class `index` of a compiled file: the file's main template, or its embedded template `___N`.
+fn class_program(family: &Arc<Program>, name: &str, index: Option<i64>) -> Result<Arc<Program>> {
+    match index {
+        None => Ok(Arc::clone(family)),
+        Some(i) => match family.embedded_template(i) {
+            Some(program) => Ok(Arc::clone(program)),
+            None => Err(Error::runtime(format!(
+                "Failed to load Twig template \"{name}\", index \"{i}\": cache might be corrupted."
+            ))
+            .with_source(family.source().clone())),
+        },
+    }
+}
+
+/// A compiled file in the environment's memory: Twig's compiled template cache entry.
+#[derive(Clone)]
+struct Compiled {
+    family: Arc<Program>,
+    /// When the file was compiled (Unix seconds, taken before the loader was asked for the source): the
+    /// `$this->cache->getTimestamp($key)` that `auto_reload` gives `isTemplateFresh()`.
+    compiled_at: i64,
+    /// Whether it was loaded by name through the loader (not made by `createTemplate()`, whose code is part of its
+    /// class key and never changes).
+    by_name: bool,
+}
+
+/// The current time in Unix seconds (PHP's `time()`, what a cache file's modification time is when it is written).
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
 
 fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     lock.read().unwrap_or_else(|e| e.into_inner())
@@ -595,7 +644,6 @@ impl Environment {
                     charset: PhpString::from(normalize_charset(&options.charset)),
                     strict_variables: options.strict_variables,
                     autoescape: options.autoescape,
-                    auto_reload,
                     optimizations: options.optimizations,
                     use_yield: options.use_yield,
                     max_depth: options.max_depth.max(1),
@@ -607,7 +655,9 @@ impl Environment {
                 runtimes_installed: OnceLock::new(),
                 globals: Mutex::new(Globals::default()),
                 classes: RwLock::new(KeyMap::default()),
+                auto_reload: AtomicBool::new(auto_reload),
                 programs: RwLock::new(IdMap::default()),
+                retired: Mutex::new(Vec::new()),
                 templates: RwLock::new(IdMap::default()),
                 notices: Mutex::new(Vec::new()),
                 runtimes: RwLock::new(HashMap::new()),
@@ -779,17 +829,17 @@ impl Environment {
 
     /// Twig: `isAutoReload()`.
     pub fn is_auto_reload(&self) -> bool {
-        read(&self.inner.options).auto_reload
+        self.inner.auto_reload.load(Ordering::Relaxed)
     }
 
     /// Twig: `enableAutoReload()`.
     pub fn enable_auto_reload(&self) {
-        write(&self.inner.options).auto_reload = true;
+        self.inner.auto_reload.store(true, Ordering::Relaxed);
     }
 
     /// Twig: `disableAutoReload()`.
     pub fn disable_auto_reload(&self) {
-        write(&self.inner.options).auto_reload = false;
+        self.inner.auto_reload.store(false, Ordering::Relaxed);
     }
 
     /// Twig: `isStrictVariables()`.
@@ -1193,61 +1243,207 @@ impl Environment {
         let loader = self.loader();
         let cache_key = loader.get_cache_key(name)?;
         let key = self.class_id(self.class_key(cache_key, name)?);
-        self.load_class(key, name, index, |env| {
+        let reload = self.is_auto_reload();
+        if reload {
+            // `if (!$this->isAutoReload() || $this->isTemplateFresh($name, $this->cache->getTimestamp($key)))`
+            self.refresh(key, name, &loader)?;
+        }
+        self.load_class(key, name, index, reload, |env| {
+            let compiled_at = unix_now();
             let source = loader.get_source_context(name)?;
-            env.compile_loaded(&source, &loader)
+            Ok(Compiled {
+                family: env.compile_loaded(&source, &loader)?,
+                compiled_at,
+                by_name: true,
+            })
         })
     }
 
     /// Twig: `Template::load()` of a template naming itself: `loadTemplate(static::class without ___N, $name,
     /// $index)`, the class family of `this` (the loader is not asked).
     pub(crate) fn load_family(&self, this: &Template, index: Option<i64>) -> Result<Arc<Template>> {
-        let family = Arc::clone(this.family());
-        self.load_class(this.key(), this.name(), index, move |_| Ok(family))
+        self.load_own(
+            this.key(),
+            this.name(),
+            this.family(),
+            this.by_name(),
+            index,
+        )
+    }
+
+    /// A template of the class family `key` (compiled file `family`) loaded by a template of that family: its embedded
+    /// templates, or itself as a trait.
+    fn load_own(
+        &self,
+        key: ClassId,
+        name: &str,
+        family: &Arc<Program>,
+        by_name: bool,
+        index: Option<i64>,
+    ) -> Result<Arc<Template>> {
+        let reload = self.is_auto_reload();
+        if reload && !self.is_compiled(key, family) {
+            // `auto_reload` compiled the file again while a template of the old file ran: that template gets the
+            // templates of its own file (not cached)
+            let program = class_program(family, name, index)?;
+            self.init_runtime();
+            return self.construct(program, Arc::clone(family), key, by_name);
+        }
+        let family = Arc::clone(family);
+        self.load_class(key, name, index, reload, move |_| {
+            Ok(Compiled {
+                family,
+                compiled_at: unix_now(),
+                by_name,
+            })
+        })
     }
 
     /// Twig: `Environment::loadTemplate($cls, $name, $index)`: the cached instance, else an instance of the class
     /// (`___N`: the embedded template `index` of the file), compiling the file when it is not compiled yet.
+    ///
+    /// With `reload` (`auto_reload`), a cached instance is used again only while it is current
+    /// ([`is_current`](Self::is_current)); otherwise a new instance replaces it, as Twig creates its instances again
+    /// on the next request.
     fn load_class(
         &self,
         key: ClassId,
         name: &str,
         index: Option<i64>,
-        compile: impl FnOnce(&Environment) -> Result<Arc<Program>>,
+        reload: bool,
+        compile: impl FnOnce(&Environment) -> Result<Compiled>,
     ) -> Result<Arc<Template>> {
-        if let Some(template) = read(&self.inner.templates).get(&(key, index)) {
-            let template = Arc::clone(template);
-            self.init_runtime();
-            return Ok(template);
-        }
-        let cached = read(&self.inner.programs).get(&key).cloned();
-        let family = match cached {
-            Some(family) => family,
+        let cached = read(&self.inner.templates).get(&(key, index)).cloned();
+        let stale = match cached {
+            Some(template) if !reload || self.is_current(&template) => {
+                self.init_runtime();
+                return Ok(template);
+            }
+            Some(_) => true,
+            None => false,
+        };
+        let compiled = read(&self.inner.programs).get(&key).cloned();
+        let compiled = match compiled {
+            Some(compiled) => compiled,
             None => {
-                let family = compile(self)?;
-                Arc::clone(write(&self.inner.programs).entry(key).or_insert(family))
+                let compiled = compile(self)?;
+                write(&self.inner.programs)
+                    .entry(key)
+                    .or_insert(compiled)
+                    .clone()
             }
         };
-        let program = match index {
-            None => Arc::clone(&family),
-            Some(i) => match family.embedded_template(i) {
-                Some(program) => Arc::clone(program),
-                None => {
-                    return Err(Error::runtime(format!(
-                        "Failed to load Twig template \"{name}\", index \"{i}\": cache might be corrupted."
-                    ))
-                    .with_source(family.source().clone()));
-                }
-            },
-        };
+        let program = class_program(&compiled.family, name, index)?;
         // `$this->extensionSet->initRuntime(); return $this->loadedTemplates[$cls] = new $cls($this);`
         self.init_runtime();
-        let template = self.construct(program, family, key)?;
-        Ok(Arc::clone(
-            write(&self.inner.templates)
-                .entry((key, index))
-                .or_insert(template),
-        ))
+        let template = self.construct(program, compiled.family, key, compiled.by_name)?;
+        let mut templates = write(&self.inner.templates);
+        if !stale {
+            return Ok(Arc::clone(
+                templates.entry((key, index)).or_insert(template),
+            ));
+        }
+        let replaced = templates.insert((key, index), Arc::clone(&template));
+        drop(templates);
+        if let Some(replaced) = replaced {
+            lock(&self.inner.retired).push(replaced);
+        }
+        Ok(template)
+    }
+
+    /// Whether `family` is the compiled file of the class family `key`.
+    fn is_compiled(&self, key: ClassId, family: &Arc<Program>) -> bool {
+        read(&self.inner.programs)
+            .get(&key)
+            .is_some_and(|compiled| Arc::ptr_eq(&compiled.family, family))
+    }
+
+    /// `auto_reload`: compiles the file of the class `key` (the template `name`) again when it is no longer fresh,
+    /// `isTemplateFresh($name, $time)` with the time it was compiled. A file whose code has not changed (written again
+    /// as it was, or modified in the second it was compiled, which Twig's `filemtime($path) < $time` counts as not
+    /// fresh) is not compiled again, only fresh from now on; Twig compiles it again (twig-rs keeps the compiled code,
+    /// so the compile-time deprecations are not reported a second time).
+    ///
+    /// The new file replaces the old one; the instances of the old one and those holding on to them are replaced
+    /// when they are next loaded ([`is_current`](Self::is_current)).
+    #[inline(never)]
+    fn refresh(&self, key: ClassId, name: &str, loader: &Arc<dyn Loader>) -> Result<()> {
+        let Some(compiled) = read(&self.inner.programs).get(&key).cloned() else {
+            return Ok(());
+        };
+        if !compiled.by_name
+            || (extensions_last_modified() <= compiled.compiled_at
+                && loader.is_fresh(name, compiled.compiled_at)?)
+        {
+            return Ok(());
+        }
+        let compiled_at = unix_now();
+        let source = loader.get_source_context(name)?;
+        if source.code() == compiled.family.source().excerpt_code() {
+            if let Some(entry) = write(&self.inner.programs).get_mut(&key)
+                && Arc::ptr_eq(&entry.family, &compiled.family)
+            {
+                entry.compiled_at = compiled_at;
+            }
+            return Ok(());
+        }
+        let family = self.compile_loaded(&source, loader)?;
+        write(&self.inner.programs).insert(
+            key,
+            Compiled {
+                family,
+                compiled_at,
+                by_name: true,
+            },
+        );
+        // the instances replaced since the last recompilation are no longer used by any render, except one that
+        // outlived a whole edit
+        let retired = std::mem::take(&mut *lock(&self.inner.retired));
+        drop(retired);
+        Ok(())
+    }
+
+    /// `auto_reload`: whether a cached instance can be used again: its file is the compiled file of its class, and
+    /// each template it holds on to (traits, resolved parent, see [`Template::held_templates`]) is what its name
+    /// loads now, compiled again first when it is no longer fresh, and current itself. Twig creates instances per
+    /// request, so their traits and parents are loaded again on every request.
+    #[inline(never)]
+    fn is_current(&self, template: &Arc<Template>) -> bool {
+        let mut seen = HashSet::default();
+        self.is_current_in(template, &mut seen)
+    }
+
+    fn is_current_in(&self, template: &Arc<Template>, seen: &mut PtrSet) -> bool {
+        if !seen.insert(Arc::as_ptr(template) as usize) {
+            return true;
+        }
+        if !self.is_compiled(template.key(), template.family()) {
+            return false;
+        }
+        template.held_templates().iter().all(|held| {
+            // lineages of parents are as long as the host makes them
+            crate::stack::ensure_sufficient_stack(|| self.is_still_loaded(held, seen))
+        })
+    }
+
+    /// Whether the name of a template an instance holds on to still loads that template.
+    fn is_still_loaded(&self, held: &Arc<Template>, seen: &mut PtrSet) -> bool {
+        if held.by_name() {
+            let loader = self.loader();
+            let name = held.name();
+            let key = match loader
+                .get_cache_key(name)
+                .and_then(|cache_key| self.class_key(cache_key, name))
+            {
+                Ok(key) => self.class_id(key),
+                // the instance is made again, and loading the template reports the error
+                Err(_) => return false,
+            };
+            if key != held.key() || self.refresh(key, name, &loader).is_err() {
+                return false;
+            }
+        }
+        self.is_current_in(held, seen)
     }
 
     /// Twig: the compiled constructor (`ModuleNode::compileConstructor()`): the sandbox checker is fetched
@@ -1260,6 +1456,7 @@ impl Environment {
         program: Arc<Program>,
         family: Arc<Program>,
         key: ClassId,
+        by_name: bool,
     ) -> Result<Arc<Template>> {
         let _guard = ConstructionGuard::enter(self.max_depth().min(MAX_CONSTRUCTION_DEPTH))?;
         if program.security().is_some() {
@@ -1278,14 +1475,16 @@ impl Environment {
             self.try_escaper_runtime()?;
         }
         // traits load templates whose constructors load their traits
-        let traits =
-            crate::stack::ensure_sufficient_stack(|| self.resolve_traits(&program, &family, key))?;
+        let traits = crate::stack::ensure_sufficient_stack(|| {
+            self.resolve_traits(&program, &family, key, by_name)
+        })?;
         Ok(Arc::new(Template::new(
             program,
             family,
             key,
             self.id(),
             traits,
+            by_name,
         )))
     }
 
@@ -1295,10 +1494,12 @@ impl Environment {
         program: &Arc<Program>,
         family: &Arc<Program>,
         key: ClassId,
+        by_name: bool,
     ) -> Result<Traits> {
         let mut traits = Traits {
             blocks: Vec::new(),
             aliases: NamedTable::default(),
+            templates: Vec::new(),
         };
         if program.traits().is_empty() {
             return Ok(traits);
@@ -1310,8 +1511,14 @@ impl Environment {
                 Value::String(name) => name.clone(),
                 other => PhpString::from(format!("{other:?}")),
             };
-            let template =
-                self.load_trait(program, family, key, &template_name, definition.line)?;
+            let template = self.load_trait(
+                program,
+                family,
+                key,
+                by_name,
+                &template_name,
+                definition.line,
+            )?;
             if !template.program().is_traitable() {
                 return Err(Error::runtime(format!(
                     "Template \"{}\" cannot be used as a trait.",
@@ -1347,6 +1554,7 @@ impl Environment {
                 traits.aliases.set(alias, PhpString::from(name.as_slice()));
             }
             all.merge(blocks);
+            traits.templates.push(template);
         }
         traits.blocks = all.into_entries().collect();
         Ok(traits)
@@ -1360,12 +1568,12 @@ impl Environment {
         program: &Arc<Program>,
         family: &Arc<Program>,
         key: ClassId,
+        by_name: bool,
         name: &PhpString,
         line: i64,
     ) -> Result<Arc<Template>> {
         let result = if name.as_bytes() == program.name().as_bytes() {
-            let family = Arc::clone(family);
-            self.load_class(key, program.name(), None, move |_| Ok(family))
+            self.load_own(key, program.name(), family, by_name, None)
         } else {
             self.load_template_index(&name.to_string_lossy(), None)
         };
@@ -1484,8 +1692,8 @@ impl Environment {
     ///
     /// Twig takes the modification time of the extensions from the files of their PHP classes; the code of Rust
     /// extensions is part of the running executable, whose modification time stands for it
-    /// (`reference/deviations.md`). The environment keeps its compiled templates in memory and does not ask this
-    /// itself; a host that keeps compiled output elsewhere can.
+    /// (`reference/deviations.md`). With [`auto_reload`](EnvironmentOptions::auto_reload), the environment asks this
+    /// on every load of a template with the time it compiled the template, and compiles a stale one again.
     ///
     /// ```
     /// use std::time::{SystemTime, UNIX_EPOCH};
@@ -1562,7 +1770,13 @@ impl Environment {
         cache_key.extend_from_slice(template);
         let key = self.class_id(self.class_key(cache_key, &name)?);
         let source = Source::new(template.to_vec(), name.clone());
-        let template = self.load_class(key, &name, None, |env| env.compile_source(&source))?;
+        let template = self.load_class(key, &name, None, self.is_auto_reload(), |env| {
+            Ok(Compiled {
+                family: env.compile_source(&source)?,
+                compiled_at: unix_now(),
+                by_name: false,
+            })
+        })?;
         Ok(TemplateWrapper::new(self.clone(), template))
     }
 

@@ -78,6 +78,13 @@ bug.
   `Array::get_prepared_hinted()` and `insert_prepared_hinted()`, lookups that try a remembered position first, and
   `PreparedKey::hash()`. Array tables are `triomphe::Arc`s (a new dependency of twig-value), whose uniqueness check
   before a write is a load.
+- `auto_reload` works (it was stored but never read): with it (the default when `debug` is on, as in Twig), every load
+  of a template by name checks the template against the time it was compiled (`Environment::is_template_fresh()`:
+  the extensions' modification time and `Loader::is_fresh()`, a `stat` for a `FilesystemLoader`) and compiles a
+  changed one again; cached template objects that hold on to a template compiled again (traits, a resolved parent)
+  are constructed again, so edits of pages, layouts, includes, imported macros, `use`d and embedded templates show on
+  the next render. Without it, loading is unchanged (no measurable cost on the render benchmarks). The guide's
+  "Reloading templates" section covers what stays (held `TemplateWrapper`s, `FilesystemLoader`'s remembered lookups).
 - Error reports: `{:#}` and `{:?}` of a `twig::Error` print the class and message, `--> name:line:column`, the source
   lines around the line with the line marked and a caret under the column, then the previous errors (PHP throwables'
   own previous errors included), so `fn main() -> twig::Result<()>` and `unwrap()` show where a template failed; `{}`

@@ -108,6 +108,8 @@ pub(crate) struct Traits {
     pub(crate) blocks: Vec<(PhpString, BlockRef)>,
     /// `$this->traitAliases`.
     pub(crate) aliases: NamedTable<PhpString>,
+    /// The templates used as traits (what `auto_reload` checks again before the instance is used again).
+    pub(crate) templates: Vec<Arc<Template>>,
 }
 
 /// A loaded template: the compiled [`Program`] plus the per-instance state Twig keeps on a template object.
@@ -117,7 +119,8 @@ pub(crate) struct Traits {
 /// namespaces imported in the main scope of the body (`$this->macros`), the resolved constant parent
 /// (`$this->parent`), the blocks of its traits (`$this->traits`, resolved when the template is loaded). Embedded
 /// templates (`{% embed %}`) are instances of their own, of the classes `___N` of the same file. Instances are shared
-/// between threads.
+/// between threads. With `auto_reload`, an instance holding on to a template compiled again is replaced by a new one
+/// (Twig creates its objects again on the next request).
 pub struct Template {
     program: Arc<Program>,
     family: Arc<Program>,
@@ -130,6 +133,10 @@ pub struct Template {
     blocks: NamedTable<BlockSlot>,
     /// `$this->macroNamespace` (`getMacroNamespace()`), made on first use.
     macro_namespace: OnceLock<Value>,
+    /// The templates the constructor loaded as traits.
+    trait_templates: Vec<Arc<Template>>,
+    /// Whether the template was loaded by name through the loader (not made by `createTemplate()`).
+    by_name: bool,
 }
 
 impl std::fmt::Debug for Template {
@@ -175,6 +182,7 @@ impl Template {
         key: ClassId,
         env_id: usize,
         traits: Traits,
+        by_name: bool,
     ) -> Self {
         let parent = if program.parent().is_some() {
             ParentSlot::Unresolved
@@ -205,6 +213,8 @@ impl Template {
             trait_aliases: traits.aliases,
             blocks,
             macro_namespace: OnceLock::new(),
+            trait_templates: traits.templates,
+            by_name,
         }
     }
 
@@ -221,6 +231,22 @@ impl Template {
     /// The template's class family (Twig's class name without `___N`).
     pub(crate) fn key(&self) -> ClassId {
         self.key
+    }
+
+    /// Whether the template was loaded by name through the loader (not made from a string by `createTemplate()`).
+    pub(crate) fn by_name(&self) -> bool {
+        self.by_name
+    }
+
+    /// The templates the instance holds on to between renders: the templates it uses as traits (loaded by its
+    /// constructor) and its resolved constant parent (`$this->parent`). Twig creates instances per request; with
+    /// `auto_reload`, an instance is used again only while these are still the templates their names load.
+    pub(crate) fn held_templates(&self) -> Vec<Arc<Template>> {
+        let mut held = self.trait_templates.clone();
+        if let ParentSlot::Some(parent) = &*lock(&self.parent) {
+            held.push(Arc::clone(parent));
+        }
+        held
     }
 
     /// Whether `env` loaded the template. Twig: `Template::isOwnedBy()` (`$this->env === $env`).
