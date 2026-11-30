@@ -5,8 +5,7 @@
 //! cargo run --example hello
 //! ```
 
-use twig::loader::ArrayLoader;
-use twig::{Environment, context};
+use twig::{ArrayLoader, Environment, context};
 
 // The newline right after a `{% ... %}` tag is dropped, as in Twig.
 const BASE: &str = r#"<!DOCTYPE html>

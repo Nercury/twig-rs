@@ -9,13 +9,12 @@
 
 use std::sync::LazyLock;
 
-use twig::loader::ArrayLoader;
 use twig::value::object::{
     CallArgs, ClassBuilder, ClassRef, FunctionKind, MethodParams, Object, ObjectBuilder, ObjectRef,
     Param, PropertyStore, undefined_method,
 };
 use twig::value::{Diagnostics, FetchMode, PhpResult, convert};
-use twig::{Environment, Value, context};
+use twig::{ArrayLoader, Environment, Value, context};
 
 const PAGE: &str = r#"<h1>{{ article }}</h1>
 <p class="byline">by {{ article.author }}{{ article.published ? '' : ' (draft)' }}</p>

@@ -5,7 +5,7 @@
 //!     cargo run --example parse_nodes -- '{% for user in users %}{{ user.name|upper }}{% endfor %}'
 //!     cargo run --example parse_nodes -- --file template.twig
 //!
-//! `--quiet` (first argument) only reports errors and deprecations.
+//! Without a template it parses a small built-in one. `--quiet` (first argument) only reports errors and deprecations.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,6 +15,9 @@ use twig::ast::dump::dump_node;
 use twig::deprecation::Deprecation;
 use twig::extension::{ExtensionSet, OptimizerExtension, SandboxExtension};
 use twig::parser::ParseContext;
+
+/// The template parsed when none is given.
+const DEFAULT_TEMPLATE: &str = "{% for user in users %}{{ user.name|upper }}{% endfor %}";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,6 +34,7 @@ fn main() -> ExitCode {
             }
         },
         [code] => (code.as_bytes().to_vec(), "index".to_owned()),
+        [] => (DEFAULT_TEMPLATE.as_bytes().to_vec(), "index".to_owned()),
         _ => {
             eprintln!(
                 "usage: parse_nodes [--quiet] <template> | parse_nodes [--quiet] --file <path>"

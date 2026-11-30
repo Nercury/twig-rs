@@ -13,13 +13,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use twig::ast::{ChildKey, CustomNode, Expr, Node, NodeMut, NodeRef};
-use twig::extension::{Extension, TokenParser};
+use twig::extension::TokenParser;
 use twig::lexer::{Token, TokenType};
 use twig::lltl::{BinaryOp, Compiler, NodeRuntime};
-use twig::loader::ArrayLoader;
 use twig::parser::{EndTagTest, Parser};
 use twig::value::{PhpString, Value, convert};
-use twig::{Environment, context};
+use twig::{ArrayLoader, Environment, Extension, context};
 
 const INDEX: &str = "<h1>{{ title }}</h1>
 {% cache 'menu' %}<nav>{% for item in menu %}<a>{{ item }}</a>{% endfor %}</nav> (rendered for {{ title }}){% endcache %}
@@ -194,9 +193,9 @@ fn main() -> twig::Result<()> {
         ),
     ]));
     let fragments = Fragments::default();
-    env.add_extension(Arc::new(CacheExtension {
+    env.add_extension(CacheExtension {
         fragments: Arc::clone(&fragments),
-    }))?;
+    })?;
 
     let menu = ["Home", "Docs & API"];
     // the first render renders the fragment and keeps it, escaped as any print is

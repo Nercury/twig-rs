@@ -8,11 +8,10 @@ use std::any::Any;
 use std::sync::Arc;
 
 use twig::ast::{Expr, Node, Nodes, UnaryOp};
-use twig::extension::{Extension, TokenParser, TwigFilter};
+use twig::extension::TokenParser;
 use twig::lexer::{Token, TokenType};
-use twig::loader::ArrayLoader;
 use twig::parser::{EndTagTest, Parser};
-use twig::{Array, Environment, context};
+use twig::{Array, ArrayLoader, Environment, Extension, TwigFilter, context};
 
 const INDEX: &str = r#"<h1>{{ blog_name }}</h1>
 {% for post in posts %}

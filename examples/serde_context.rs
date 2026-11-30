@@ -8,8 +8,7 @@
 #[cfg(feature = "serde")]
 fn main() -> twig::Result<()> {
     use serde::Serialize;
-    use twig::loader::ArrayLoader;
-    use twig::{Environment, context};
+    use twig::{ArrayLoader, Environment, context};
 
     #[derive(Serialize)]
     struct Page {

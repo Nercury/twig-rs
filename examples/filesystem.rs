@@ -14,8 +14,7 @@
 //! ui/forms.html.twig     a macro library        @ui/forms.html.twig
 //! ```
 
-use twig::loader::FilesystemLoader;
-use twig::{Array, Environment, context};
+use twig::{Array, Environment, FilesystemLoader, context};
 
 fn main() -> twig::Result<()> {
     // Relative directories are resolved against the root path (by default the current directory).

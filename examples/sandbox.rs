@@ -7,10 +7,8 @@
 
 use std::sync::Arc;
 
-use twig::loader::ArrayLoader;
-use twig::runtime::{Sandbox, SecurityError, SecurityErrorKind, SecurityPolicy};
-use twig::value::object::ObjectBuilder;
-use twig::{Environment, Value, context};
+use twig::runtime::{Sandbox, SecurityError, SecurityErrorKind};
+use twig::{ArrayLoader, Environment, ObjectBuilder, SecurityPolicy, Value, context};
 
 /// Templates written by users, e.g. stored in a database.
 const USER_TEMPLATES: [(&str, &str); 4] = [
