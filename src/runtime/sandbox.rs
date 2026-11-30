@@ -29,6 +29,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
@@ -932,7 +933,7 @@ impl SecurityChecker {
     }
 
     /// Twig: `SecurityChecker::ensureToStringAllowed()`: `doEnsureToStringAllowed()` with an empty `SplObjectStorage`
-    /// (a list of object ids here, which allocates only once a `Traversable` is searched). An array is walked whether
+    /// (a set of object ids here, which allocates only once a `Traversable` is searched). An array is walked whether
     /// the template runs sandboxed or not ([`do_ensure`](Self::do_ensure)); when sandboxed, a `Stringable` must also
     /// be allowed to call `__toString()`, and `Traversable`s are searched like arrays (a single-pass iterator comes
     /// back as the array it was materialised into).
@@ -947,13 +948,13 @@ impl SecurityChecker {
         // every print pass without building `seen`)
         match &value {
             Value::Array(array) => {
-                self.ensure_array(state, array, line, source, &mut Vec::new())?;
+                self.ensure_array(state, array, line, source, &mut Seen::default())?;
                 Ok(value)
             }
             _ if !self.is_sandboxed(Some(source)) => Ok(value),
             Value::Object(object) => {
                 let materialised =
-                    self.ensure_object(state, object, line, source, &mut Vec::new())?;
+                    self.ensure_object(state, object, line, source, &mut Seen::default())?;
                 Ok(materialised.map_or(value, Value::Array))
             }
             _ => Ok(value),
@@ -969,11 +970,11 @@ impl SecurityChecker {
         line: i64,
         source: &Source,
     ) -> std::result::Result<Value, Exception> {
-        let mut seen = Vec::new();
+        let mut seen = Seen::default();
         let array = match value {
             Value::Array(array) => array,
             Value::Object(object) if object.instance_of("Traversable") => {
-                seen.push(object.id());
+                seen.insert(object.id());
                 twig_value::object::iterator_to_array(&object, true, state)?
             }
             other => {
@@ -1001,7 +1002,7 @@ impl SecurityChecker {
         value: &Value,
         line: i64,
         source: &Source,
-        seen: &mut Vec<u64>,
+        seen: &mut Seen,
     ) -> std::result::Result<Option<Array>, Exception> {
         match value {
             Value::Array(array) => {
@@ -1022,7 +1023,7 @@ impl SecurityChecker {
         object: &ObjectRef,
         line: i64,
         source: &Source,
-        seen: &mut Vec<u64>,
+        seen: &mut Seen,
     ) -> std::result::Result<Option<Array>, Exception> {
         let stringable = object.instance_of("Stringable");
         if stringable {
@@ -1030,10 +1031,9 @@ impl SecurityChecker {
                 .map_err(Violation::into_exception)?;
         }
         if object.instance_of("Traversable") {
-            if seen.contains(&object.id()) {
+            if !seen.insert(object.id()) {
                 return Ok(None);
             }
-            seen.push(object.id());
             if object.instance_of("IteratorAggregate") {
                 // `foreach ($obj as $v)`: the values only, each handed to doEnsureToStringAllowed() as it is (no
                 // bool conversion)
@@ -1041,7 +1041,10 @@ impl SecurityChecker {
                     iter.rewind(state)?;
                     while iter.valid(state)? {
                         let element = iter.current(state)?;
-                        self.do_ensure(state, &element, line, source, seen)?;
+                        // an element nests the walk (host objects nest to any depth)
+                        crate::stack::ensure_sufficient_stack(|| {
+                            self.do_ensure(state, &element, line, source, seen)
+                        })?;
                         iter.next(state)?;
                     }
                 }
@@ -1068,16 +1071,21 @@ impl SecurityChecker {
         array: &Array,
         line: i64,
         source: &Source,
-        seen: &mut Vec<u64>,
+        seen: &mut Seen,
     ) -> std::result::Result<(), Exception> {
         for element in array.values() {
             if !convert::to_bool(element, state)? {
                 continue;
             }
+            // a nested array or object nests the walk: arrays nest as deep as a template or the host builds them
             match element {
-                Value::Array(nested) => self.ensure_array(state, nested, line, source, seen)?,
+                Value::Array(nested) => crate::stack::ensure_sufficient_stack(|| {
+                    self.ensure_array(state, nested, line, source, seen)
+                })?,
                 Value::Object(_) => {
-                    self.do_ensure(state, element, line, source, seen)?;
+                    crate::stack::ensure_sufficient_stack(|| {
+                        self.do_ensure(state, element, line, source, seen)
+                    })?;
                 }
                 // doEnsureToStringAllowed() returns a scalar whatever isSandboxed() answers, and of that call only
                 // the source policy's enableSandbox() can be seen: the walk runs for every element of every wrapped
@@ -1112,6 +1120,9 @@ impl Violation {
         }
     }
 }
+
+/// The `SplObjectStorage $seen` of `doEnsureToStringAllowed()`: the ids of the `Traversable`s searched.
+type Seen = HashSet<u64, foldhash::fast::RandomState>;
 
 /// The names of a security list (`array_keys($usedTags)`).
 fn names(list: &[(Vec<u8>, i64)]) -> Vec<&[u8]> {
