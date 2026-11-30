@@ -1,0 +1,21 @@
+{# The layout every page extends: blocks `title` and `body`, the navigation and the flash messages. #}
+<!doctype html>
+<html lang="{{ app.request.locale }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ site_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ asset('site.css') }}">
+    <link rel="alternate" type="application/atom+xml" href="{{ path('feed') }}" title="{{ site_name }}">
+    {# htmx swaps the fragment of the items page; every page works without it #}
+    <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+</head>
+<body>
+    {{ include('partials/nav.html.twig') }}
+    <main>
+        {{ include('partials/flashes.html.twig') }}
+        {% block body %}{% endblock %}
+    </main>
+    <footer>{{ 'footer.rendered_by'|trans({'%engine%': 'twig-rs'}) }} ({{ app.environment }})</footer>
+</body>
+</html>

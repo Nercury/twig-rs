@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ item.name }} · {{ parent() }}{% endblock %}
+
+{% block body %}
+    <p><a href="{{ path('items') }}">← {{ 'nav.items'|trans }}</a></p>
+    {{ include('partials/item.html.twig') }}
+    <p class="tags">{% for tag in item.tags %}<span class="tag">{{ tag }}</span> {% endfor %}</p>
+{% endblock %}

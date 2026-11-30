@@ -1,0 +1,23 @@
+{# Form widgets, imported with {% import 'macros/forms.html.twig' as forms %}. #}
+
+{% macro csrf_field(token_id) %}
+    <input type="hidden" name="_token" value="{{ csrf_token(token_id) }}">
+{% endmacro %}
+
+{% macro input(name, label, value, errors) %}
+    {% set error = errors[name] ?? null %}
+    <label>
+        {{ label }}
+        <input name="{{ name }}" value="{{ value }}"{% if error %} aria-invalid="true"{% endif %}>
+        {% if error %}<span class="error">{{ error|trans }}</span>{% endif %}
+    </label>
+{% endmacro %}
+
+{% macro textarea(name, label, value, errors) %}
+    {% set error = errors[name] ?? null %}
+    <label>
+        {{ label }}
+        <textarea name="{{ name }}" rows="4"{% if error %} aria-invalid="true"{% endif %}>{{ value }}</textarea>
+        {% if error %}<span class="error">{{ error|trans }}</span>{% endif %}
+    </label>
+{% endmacro %}

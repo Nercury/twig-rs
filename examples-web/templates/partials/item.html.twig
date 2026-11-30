@@ -1,0 +1,5 @@
+<article class="item">
+    <h2><a href="{{ path('item', {id: item.id}) }}">{{ item.name }}</a></h2>
+    <p>{{ item.summary }}</p>
+    <p class="price">{{ item.price|number_format(2, ',', ' ') }} €</p>
+</article>

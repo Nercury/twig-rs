@@ -1,0 +1,22 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #222; }
+nav { display: flex; gap: 1rem; align-items: center; padding: .75rem 1.5rem; background: #2d3a4a; flex-wrap: wrap; }
+nav a { color: #dfe7f0; text-decoration: none; }
+nav a[aria-current="page"] { color: #fff; font-weight: 600; border-bottom: 2px solid #8ab4f8; }
+nav .brand { font-weight: 700; color: #fff; }
+nav .user { margin-left: auto; color: #b8c4d0; font-size: .9rem; }
+main { max-width: 46rem; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
+footer { text-align: center; color: #777; font-size: .85rem; padding: 1rem; }
+.flash { padding: .5rem .75rem; border-radius: 4px; }
+.flash-success { background: #e3f6e5; }
+.flash-error { background: #fde3e3; }
+.item { border-bottom: 1px solid #eee; }
+.item h2 { font-size: 1.1rem; margin-bottom: 0; }
+.price { color: #555; }
+.tag { background: #eef; border-radius: 3px; padding: 0 .4rem; }
+label { display: block; margin: .75rem 0; }
+input, textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: .3rem; }
+.search { display: flex; gap: .5rem; }
+.search input { flex: 1; }
+.error { color: #b00020; font-size: .9rem; }
+[aria-invalid="true"] { border-color: #b00020; }
+blockquote { border-left: 3px solid #8ab4f8; margin: 1rem 0; padding-left: 1rem; }

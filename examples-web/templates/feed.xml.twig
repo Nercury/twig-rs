@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+{# An Atom feed: .xml.twig is escaped for HTML, which is right for XML text and attributes. #}
+<feed xmlns="http://www.w3.org/2005/Atom">
+    <title>{{ site_name }}: {{ 'guestbook.title'|trans }}</title>
+    <link href="{{ url('guestbook') }}"/>
+    <link rel="self" href="{{ url('feed') }}"/>
+    <id>{{ url('feed') }}</id>
+    <updated>{{ updated|date('c') }}</updated>
+    {% for entry in entries %}
+    <entry>
+        <title>{{ entry.name }}</title>
+        <id>{{ url('guestbook') }}#entry-{{ entry.id }}</id>
+        <updated>{{ entry.created|date('c') }}</updated>
+        <author><name>{{ entry.name }}</name></author>
+        <content type="text">{{ entry.message }}</content>
+    </entry>
+    {% endfor %}
+</feed>

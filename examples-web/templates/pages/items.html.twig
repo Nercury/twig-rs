@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'items.title'|trans }} · {{ parent() }}{% endblock %}
+
+{% block body %}
+    <h1>{{ 'items.title'|trans }}</h1>
+    <form action="{{ path('items') }}" method="get" class="search">
+        <input type="search" name="q" value="{{ query }}" aria-label="{{ 'items.search'|trans }}"
+            hx-get="{{ path('items_fragment') }}" hx-trigger="input changed delay:300ms, search"
+            hx-target="#items" hx-swap="outerHTML">
+        <button>{{ 'items.search'|trans }}</button>
+    </form>
+    {# The fragment route renders this block alone: Site::render_block("pages/items.html.twig", "items", ...) #}
+    {% block items %}
+        <div id="items">
+            {% for item in items %}
+                {{ include('partials/item.html.twig') }}
+            {% else %}
+                <p>{{ 'items.none'|trans({'%query%': query}) }}</p>
+            {% endfor %}
+            <p class="count">{{ 'items.count'|trans({'%count%': items|length}) }}</p>
+        </div>
+    {% endblock %}
+{% endblock %}

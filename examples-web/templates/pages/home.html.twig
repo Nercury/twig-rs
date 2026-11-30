@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'home.title'|trans }} · {{ parent() }}{% endblock %}
+
+{% block body %}
+    <h1>{{ 'home.title'|trans }}</h1>
+    <p>
+        These pages are PHP Twig templates rendered by twig-rs. The same templates serve the axum and the actix-web
+        app: a layout with inheritance, partials, macros, a list with an htmx fragment, a form with CSRF protection
+        and flash messages, error pages, an Atom feed and a plain-text email.
+    </p>
+    <ul>
+        <li><a href="{{ path('items') }}">{{ 'nav.items'|trans }}</a>: a list, a search and its fragment route; JSON with <code>Accept: application/json</code>.</li>
+        <li><a href="{{ path('guestbook') }}">{{ 'nav.guestbook'|trans }}</a>: a form with a CSRF token, validation and a flash message after the redirect.</li>
+        <li><a href="{{ path('feed') }}">feed.xml</a> and <a href="{{ path('email_preview', {name: 'Ana'}) }}">a text email</a>: content type and escaping by template name.</li>
+        <li><a href="{{ path('broken') }}">A broken page</a>: the development error page with the template source, or the 500 page in production.</li>
+        <li><a href="/no-such-page">A missing page</a>: the 404 template.</li>
+    </ul>
+{% endblock %}

@@ -1,0 +1,10 @@
+<nav>
+    <a class="brand" href="{{ path('home') }}">{{ site_name }}</a>
+    {% for route, label in {home: 'nav.home', items: 'nav.items', guestbook: 'nav.guestbook'} %}
+        <a href="{{ path(route) }}"{% if app.current_route == route %} aria-current="page"{% endif %}>{{ label|trans }}</a>
+    {% endfor %}
+    <span class="user">
+        {%- if app.user %}{{ 'nav.signed_in_as'|trans({'%name%': app.user.userIdentifier}) }}
+        {%- else %}{{ 'nav.anonymous'|trans }}{% endif -%}
+    </span>
+</nav>

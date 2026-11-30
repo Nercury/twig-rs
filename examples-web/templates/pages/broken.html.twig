@@ -1,0 +1,7 @@
+{% extends 'base.html.twig' %}
+
+{% block body %}
+    <h1>This page fails on purpose</h1>
+    <p>In debug builds the error page shows this template around the failing line; in production the 500 template.</p>
+    {{ include('partials/missing.html.twig') }}
+{% endblock %}

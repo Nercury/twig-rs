@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ status_code }} {{ status_text }} · {{ parent() }}{% endblock %}
+
+{% block body %}
+    <h1>{{ status_code }} {{ status_text }}</h1>
+    <p>{{ 'error.not_found'|trans }}</p>
+    <p><a href="{{ path('home') }}">{{ 'nav.home'|trans }}</a></p>
+{% endblock %}

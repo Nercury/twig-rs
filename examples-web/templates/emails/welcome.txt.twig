@@ -1,0 +1,16 @@
+{# A plain-text email body: .txt.twig is not escaped (autoescape: 'name'), so <, & and quotes stay as written. #}
+{{ 'email.greeting'|trans({'%name%': name}) }}
+
+Thanks for visiting {{ site_name }} & signing the guestbook.
+{% if entries is not empty %}
+
+The latest entries:
+{% for entry in entries|slice(0, 3) %}
+  * {{ entry.name }}: "{{ entry.message }}"
+{% endfor %}
+{% endif %}
+
+{{ url('guestbook') }}
+
+--
+{{ site_name }}

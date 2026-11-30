@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+{% import 'macros/forms.html.twig' as forms %}
+
+{% block title %}{{ 'guestbook.title'|trans }} · {{ parent() }}{% endblock %}
+
+{% block body %}
+    <h1>{{ 'guestbook.title'|trans }}</h1>
+    <form method="post" action="{{ path('guestbook') }}" class="guestbook">
+        {{ forms.csrf_field('guestbook') }}
+        {% if errors._token is defined %}<p class="flash flash-error">{{ errors._token|trans }}</p>{% endif %}
+        {{ forms.input('name', 'guestbook.name'|trans, form.name, errors) }}
+        {{ forms.textarea('message', 'guestbook.message'|trans, form.message, errors) }}
+        <button>{{ 'guestbook.submit'|trans }}</button>
+    </form>
+    {% for entry in entries %}
+        <blockquote id="entry-{{ entry.id }}">
+            {# nl2br escapes its input first (pre_escape: 'html'), then adds <br /> #}
+            <p>{{ entry.message|nl2br }}</p>
+            <footer>{{ entry.name }}, {{ entry.created|date('Y-m-d H:i') }} UTC</footer>
+        </blockquote>
+    {% else %}
+        <p>{{ 'guestbook.empty'|trans }}</p>
+    {% endfor %}
+{% endblock %}

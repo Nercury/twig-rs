@@ -1,0 +1,6 @@
+{# Symfony's idiom: reading app.flashes removes the messages from the session. #}
+{% for type, messages in app.flashes %}
+    {% for message in messages %}
+        <p class="flash flash-{{ type }}" role="status">{{ message }}</p>
+    {% endfor %}
+{% endfor %}
