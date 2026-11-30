@@ -228,6 +228,12 @@ struct Restore(Vec<(&'static LocalKey<KnownStack>, (usize, usize))>);
 
 impl Drop for Restore {
     fn drop(&mut self) {
+        // a KnownStack that checked for the first time on the segment knows the segment, which is about to be freed
+        for known in registered() {
+            if !self.0.iter().any(|(saved, _)| std::ptr::eq(*saved, known)) {
+                known.with(|known| known.range.set((0, 0)));
+            }
+        }
         for (known, range) in &self.0 {
             known.with(|known| known.range.set(*range));
         }
@@ -304,6 +310,32 @@ mod tests {
 
     thread_local! {
         static OTHER: KnownStack = const { KnownStack::new() };
+        static LATE: KnownStack = const { KnownStack::new() };
+    }
+
+    #[test]
+    fn a_known_stack_first_used_on_a_segment_forgets_it() {
+        /// About 4 KiB per level; checks with `LATE` for the first time at the bottom, on a segment.
+        fn down(n: usize) -> (usize, usize) {
+            if n == 0 {
+                ensure_stack_in(&LATE, RED_ZONE, || ());
+                return LATE.with(|known| known.range.get());
+            }
+            let buf = std::hint::black_box([0u8; 4096]);
+            let range = ensure_sufficient_stack(|| down(n - 1));
+            std::hint::black_box(&buf);
+            range
+        }
+        let handle = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let on_segment = down(200);
+                (on_segment, LATE.with(|known| known.range.get()))
+            })
+            .unwrap();
+        let (on_segment, after) = handle.join().unwrap();
+        assert_ne!(on_segment, (0, 0));
+        assert_eq!(after, (0, 0));
     }
 
     /// A recursion that alternates between this crate's checks and another `KnownStack`.
