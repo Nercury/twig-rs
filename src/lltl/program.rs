@@ -1,5 +1,6 @@
 //! Compiled templates: programs, units and line tables.
 
+use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, OnceLock};
 
@@ -255,6 +256,9 @@ pub struct Program {
     /// The runtime cache of `ZEND_RECV_INIT`: the macro defaults evaluated at runtime that are kept for later
     /// calls (PHP keeps them per compiled closure; twig-rs per compiled program).
     pub(crate) recv_cache: Vec<OnceLock<Value>>,
+    /// Where each embedded template of the tree of [`embedded`](Self::embedded) is, by its embed index: the
+    /// positions leading to it, level by level (made by the first [`embedded_template`](Self::embedded_template)).
+    pub(crate) embedded_index: OnceLock<HashMap<i64, Box<[u32]>>>,
 }
 
 impl fmt::Debug for Program {
@@ -400,13 +404,36 @@ impl Program {
     /// nested `{% embed %}` gets its index before the embed that contains it, and every class of the file is
     /// reachable from every other one.
     pub fn embedded_template(&self, index: i64) -> Option<&Arc<Program>> {
-        self.embedded.iter().find_map(|program| {
-            if program.index == Some(index) {
-                Some(program)
-            } else {
-                crate::stack::ensure_sufficient_stack(|| program.embedded_template(index))
+        let path = self
+            .embedded_index
+            .get_or_init(|| {
+                let mut found = HashMap::new();
+                self.index_embedded(&mut Vec::new(), &mut found);
+                found
+            })
+            .get(&index)?;
+        let (&last, path) = path.split_last()?;
+        let mut program = self;
+        for &position in path {
+            program = &program.embedded[position as usize];
+        }
+        program.embedded.get(last as usize)
+    }
+
+    /// Records the path of every embedded template of the tree below `self` (whose own path is `path`), in the order
+    /// a search would find them: an embedded template, then the ones below it, then the next one; the first
+    /// template found for an index is kept.
+    fn index_embedded(&self, path: &mut Vec<u32>, found: &mut HashMap<i64, Box<[u32]>>) {
+        for (position, program) in self.embedded.iter().enumerate() {
+            path.push(position as u32);
+            if let Some(index) = program.index {
+                found
+                    .entry(index)
+                    .or_insert_with(|| path.clone().into_boxed_slice());
             }
-        })
+            crate::stack::ensure_sufficient_stack(|| program.index_embedded(path, found));
+            path.pop();
+        }
     }
 
     /// Twig: `isTraitable()`.

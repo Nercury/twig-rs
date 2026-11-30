@@ -684,6 +684,7 @@ impl Codegen {
             security: builder.security,
             debug: self.options.debug,
             recv_cache: (0..builder.recv_cache).map(|_| OnceLock::new()).collect(),
+            embedded_index: OnceLock::new(),
         }))
     }
 
