@@ -188,7 +188,7 @@
 //!
 //! Globals are variables every template sees: [`Environment::add_global`] adds one (until the first template is
 //! loaded; afterwards only existing globals change), an extension's [`globals`](extension::Extension::globals)
-//! several. HTML that must not be escaped again is passed as [`Markup`] (see [Autoescaping](#autoescaping)). Objects
+//! several. HTML that must not be escaped again is passed as [`Markup`] ([`Markup::html`], see [Autoescaping](#autoescaping)). Objects
 //! with methods are the next section.
 //!
 //! # Exposing Rust types to templates
@@ -433,14 +433,13 @@
 //! [`DefaultStrategy::Disabled`](escaper::DefaultStrategy::Disabled). Templates switch strategies with
 //! `{% autoescape 'js' %}`, escape explicitly with the `escape` filter (`|e('url')`) and opt out with `|raw`.
 //!
-//! What is safe already is not escaped again: [`Markup`] values (Twig's `Twig\Markup`), the output of filters and
-//! functions declared safe for the strategy (their `is_safe` option, see
+//! What is safe already is not escaped again: [`Markup`] values (Twig's `Twig\Markup`; [`Markup::html`] makes one of
+//! trusted HTML), the output of filters and functions declared safe for the strategy (their `is_safe` option, see
 //! [Filters, functions and tests](#filters-functions-and-tests)), macro calls, `include()` and captured blocks.
 //! Custom strategies are closures registered on the environment's
 //! [`escaper_runtime`](Environment::escaper_runtime).
 //!
 //! ```
-//! use twig::value::PhpString;
 //! use twig::{Environment, Markup, context, loader::ArrayLoader};
 //!
 //! let env = Environment::new(ArrayLoader::new([(
@@ -450,7 +449,7 @@
 //! )]));
 //! let context = context! {
 //!     text => "<b>R&D</b>",
-//!     html => Markup::new_value(PhpString::from("<i>safe</i>"), "UTF-8"),
+//!     html => Markup::html("<i>safe</i>"),
 //! };
 //! assert_eq!(
 //!     env.render("index", context)?,
@@ -464,78 +463,104 @@
 //!
 //! ## Filters, functions and tests
 //!
-//! [`TwigFilter::from_fn`], [`TwigFunction::from_fn`] and [`TwigTest::from_fn`] make a callable of a Rust closure
-//! and the list of its template parameters. Twig's options are builder methods (`is_safe`, `pre_escape`,
-//! `needs_context`, `needs_environment`, `is_variadic`, `deprecation_info`, ...), and `build()` makes the callable.
-//! Register it with [`Environment::add_filter`], [`add_function`](Environment::add_function) or
-//! [`add_test`](Environment::add_test), or from an extension, before the first template is loaded.
+//! [`TwigFilter::typed`], [`TwigFunction::typed`] and [`TwigTest::typed`] make a callable of a Rust closure. Register
+//! it with [`Environment::add_filter`], [`add_function`](Environment::add_function) or
+//! [`add_test`](Environment::add_test), or return it from an extension, before the first template is loaded.
 //!
-//! The parameters behave like those of a PHP closure: templates pass arguments by position or by name, omitted
-//! ones take their default, and unknown or missing ones fail at compile time with Twig's messages. The closure gets
-//! the [`Call`](extension::Call) (PHP diagnostics, and the context, environment or charset a callable asks for) and
-//! the arguments: for a filter or a test the input first, then one value per parameter. It returns anything that
-//! converts into a [`Value`]; `?` turns PHP errors and Twig errors into the exception the template sees.
+//! Each parameter type stands for a PHP parameter type: `String` for `string`, `i64` for `int`, `f64` for `float`,
+//! `bool`, [`Array`] (or `Vec<Value>`) for `array`, `Option<T>` for `?T` and [`Value`] for an untyped parameter
+//! ([`TypedArg`](extension::TypedArg) has the table). The first parameter of a filter or a test receives its input,
+//! the others the template's arguments, converted as PHP converts the arguments of a closure with these types: `'3'`
+//! becomes `3` for an `int`, `2.5` becomes `2` with PHP's deprecation, and an array passed for a `string` throws PHP's
+//! `TypeError`. The closure returns a string, a number, a `bool`, an `Option`, a `Vec`, a [`Value`] (such as
+//! [`Markup::html`]), or a `Result` whose error is the exception the template sees
+//! ([`TypedReturn`](extension::TypedReturn)).
+//!
+//! The parameters behave like those of a PHP closure: templates pass arguments by position or by name, omitted ones
+//! take their default, and unknown or missing ones fail at compile time with Twig's messages. They are named `arg1`,
+//! `arg2`, ... until `params([...])` names them and gives them defaults. Twig's options are the other builder methods
+//! (`is_safe`, `pre_escape`, `needs_context`, `needs_environment`, `is_variadic`, `deprecation_info`, ...). A closure
+//! whose first parameter is `&mut Call<'_>` gets the [`Call`](extension::Call): the context of a `needs_context`
+//! callable, the environment, the charset, the PHP diagnostics.
 //!
 //! ```
-//! use twig::extension::{CallableParameter, TwigFilter, TwigFunction, TwigTest};
-//! use twig::value::convert;
-//! use twig::{Environment, context, loader::ArrayLoader};
+//! use twig::extension::Call;
+//! use twig::{ArrayLoader, CallableParameter, Environment, TwigFilter, TwigFunction, TwigTest, Value, context};
 //!
-//! let env = Environment::new(ArrayLoader::new([(
-//!     "index",
-//!     "{{ name|shout(times: 3) }} {{ greet('Bob') }} {{ 7 is prime ? 'prime' }}",
-//! )]));
+//! let env = Environment::new(ArrayLoader::new([
+//!     (
+//!         "index",
+//!         "{{ name|shout(times: 3) }} {{ greet('Bob') }} {{ 7 is prime ? 'prime' }} {{ 'bye'|polite }}",
+//!     ),
+//!     ("error", "{{ [1, 2]|shout }}"),
+//! ]));
 //! env.add_filter(
-//!     TwigFilter::from_fn("shout", [CallableParameter::optional("times", 1)], |call, args| {
-//!         let [input, times] = args else { unreachable!("the input, then one value per parameter") };
-//!         // PHP's conversions, with PHP's warnings and errors
-//!         let input = convert::to_string(input, call.diagnostics())?.to_string_lossy().to_uppercase();
-//!         let times = convert::to_long(times, call.diagnostics())?;
-//!         Ok(input + &"!".repeat(times.try_into().unwrap_or(0)))
+//!     TwigFilter::typed("shout", |s: String, times: i64| {
+//!         s.to_uppercase() + &"!".repeat(usize::try_from(times).unwrap_or(0))
 //!     })
-//!     .build(),
+//!     .params([CallableParameter::optional("times", 1)]),
 //! )?;
-//! env.add_function(
-//!     TwigFunction::from_fn("greet", ["name".into()], |call, args| {
-//!         Ok(format!("Hello {}", convert::to_string(&args[0], call.diagnostics())?))
+//! env.add_function(TwigFunction::typed("greet", |name: String| format!("Hello {name}")).params(["name"]))?;
+//! env.add_test(TwigTest::typed("prime", |n: i64| {
+//!     n > 1 && (2..n).take_while(|d| d * d <= n).all(|d| n % d != 0)
+//! }))?;
+//! // the `Call` first: the context of a `needs_context` filter
+//! env.add_filter(
+//!     TwigFilter::typed("polite", |call: &mut Call<'_>, text: String| {
+//!         let name = call.context().get_str(b"name").and_then(Value::as_str).map(ToString::to_string);
+//!         format!("{text}, {}", name.unwrap_or_default())
 //!     })
-//!     .build(),
+//!     .needs_context(),
 //! )?;
-//! env.add_test(
-//!     TwigTest::from_fn("prime", [], |call, args| {
-//!         let n = convert::to_long(&args[0], call.diagnostics())?;
-//!         Ok(n > 1 && (2..n).take_while(|d| d * d <= n).all(|d| n % d != 0))
-//!     })
-//!     .build(),
-//! )?;
-//! assert_eq!(env.render("index", context! { name => "hey" })?, "HEY!!! Hello Bob prime");
+//! assert_eq!(env.render("index", context! { name => "hey" })?, "HEY!!! Hello Bob prime bye, hey");
+//! assert_eq!(
+//!     env.render("error", context! {}).unwrap_err().message(),
+//!     "An exception has been thrown during the rendering of a template (\"{closure}(): Argument #1 ($value) must be \
+//!      of type string, array given\") in \"error\" at line 1.",
+//! );
 //! # Ok::<(), twig::Error>(())
 //! ```
 //!
-//! [`TwigFilter::from_fn`] details the binding of arguments; `examples/custom_filter.rs` has filters with defaults,
-//! HTML output and the template context. The lower-level [`extension::runtime`] API attaches an implementation to a
-//! PHP callable described explicitly.
+//! [`TwigFilter::from_fn`], [`TwigFunction::from_fn`] and [`TwigTest::from_fn`] give full control: their closure
+//! receives the [`Call`](extension::Call) and the arguments as PHP values (`&[Value]`, one per parameter of the list
+//! given to `from_fn`) and converts them itself, with the functions of [`value::convert`] and the call's
+//! diagnostics:
+//!
+//! ```
+//! use twig::value::convert;
+//! use twig::{ArrayLoader, Environment, TwigFilter, Value, context};
+//!
+//! let env = Environment::new(ArrayLoader::new([("index", "{{ [1, 2, 3]|size }} {{ 'abc'|size }}")]));
+//! env.add_filter(TwigFilter::from_fn("size", [], |call, args| {
+//!     Ok(match &args[0] {
+//!         Value::Array(array) => array.len(),
+//!         other => convert::to_string(other, call.diagnostics())?.len(),
+//!     })
+//! }))?;
+//! assert_eq!(env.render("index", context! {})?, "3 3");
+//! # Ok::<(), twig::Error>(())
+//! ```
+//!
+//! [`TwigFilter::typed`] and [`TwigFilter::from_fn`] detail the conversions and the binding of arguments;
+//! `examples/custom_filter.rs` has filters with defaults, HTML output and the template context. The lower-level
+//! [`extension::runtime`] API attaches an implementation to a PHP callable described explicitly.
 //!
 //! ## Extensions
 //!
 //! An [`Extension`](extension::Extension) packages filters, functions, tests, tags, node visitors, operators and
-//! globals, registered at once with [`Environment::add_extension`]. Every method but `as_any` has a default, so an
-//! extension implements only what it contributes:
+//! globals, registered at once with [`Environment::add_extension`] (which takes the extension, or an `Arc` of it to
+//! keep a handle). Every method but `as_any` has a default, so an extension implements only what it contributes:
 //!
 //! ```
 //! use std::any::Any;
-//! use std::sync::Arc;
-//! use twig::extension::{Extension, TwigFilter};
-//! use twig::value::convert;
-//! use twig::{Array, Environment, context, loader::ArrayLoader};
+//! use twig::{Array, ArrayLoader, Environment, Extension, TwigFilter, context};
 //!
 //! struct SiteExtension;
 //!
 //! impl Extension for SiteExtension {
 //!     fn filters(&self) -> Vec<TwigFilter> {
-//!         let reverse_words = TwigFilter::from_fn("reverse_words", [], |call, args| {
-//!             let text = convert::to_string(&args[0], call.diagnostics())?;
-//!             Ok(text.to_string_lossy().split(' ').rev().collect::<Vec<_>>().join(" "))
+//!         let reverse_words = TwigFilter::typed("reverse_words", |text: String| {
+//!             text.split(' ').rev().collect::<Vec<_>>().join(" ")
 //!         });
 //!         vec![reverse_words.build()]
 //!     }
@@ -550,7 +575,7 @@
 //! }
 //!
 //! let env = Environment::new(ArrayLoader::new([("index", "{{ site }}: {{ 'a b c'|reverse_words }}")]));
-//! env.add_extension(Arc::new(SiteExtension))?;
+//! env.add_extension(SiteExtension)?;
 //! assert_eq!(env.render("index", Array::new())?, "Example: c b a");
 //! # Ok::<(), twig::Error>(())
 //! ```

@@ -50,6 +50,18 @@ bug.
   (`Environment::add_runtime_loader()`, `FactoryRuntimeLoader`), `Environment::reset_globals()` and
   `is_template_fresh()`, `SecurityChecker::new()` and its checks, `Sandbox::stream()`/`stream_block()`; in
   twig-value, `RecursiveArrayIterator` and objects of host classes extending `ArrayObject` or `ArrayIterator`.
+- Typed filters, functions and tests: `TwigFilter::typed()`, `TwigFunction::typed()` and `TwigTest::typed()` make a
+  callable of a Rust closure whose parameter types stand for PHP parameter types (`String`, `PhpString`, `i64`, `f64`,
+  `bool`, `Array`, `Vec<Value>`, `ObjectRef`, `Value`, `Option<T>`; the `TypedArg` trait) and whose result is a value
+  or a `Result` (`TypedReturn`); a closure may take the `Call` first. Arguments are converted as PHP converts those of
+  a typed closure in coercive mode, with PHP's `TypeError`s and deprecations, and parameter types made of `int`,
+  `float`, `bool` and `null` are safe from the sandbox's string-coercion checks, as Twig reflects them. The builders'
+  `params()` names the template parameters and gives them defaults; `Environment::add_filter()`, `add_function()` and
+  `add_test()` take the builders as they are; `CallableParameter::optional()` takes its default as
+  `impl Into<ConstantValue>` (`optional("times", 1)`).
+- Shorter paths: `Markup::html()` for trusted HTML; the loaders, `CallableParameter`, `Extension`, the debug, sandbox
+  and string-loader extensions, `SecurityPolicy`, `ObjectBuilder`, `Object` and `PhpString` at the crate root (the
+  module paths stay); `twig::prelude`; `Environment::add_extension()` takes an extension by value as well as an `Arc`.
 - Node classes of extensions: token parsers can produce nodes and expressions of their own classes
   (`Node::custom()`, `Expr::custom()`) that compile themselves with `lltl::Compiler`, the counterpart of Twig's
   `Compiler` (children, output, context and locals, jumps, callables and Rust closures through `NodeRuntime`), and

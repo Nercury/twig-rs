@@ -12,7 +12,6 @@ use twig::extension::{Extension, TokenParser, TwigFilter};
 use twig::lexer::{Token, TokenType};
 use twig::loader::ArrayLoader;
 use twig::parser::{EndTagTest, Parser};
-use twig::value::convert;
 use twig::{Array, Environment, context};
 
 const INDEX: &str = r#"<h1>{{ blog_name }}</h1>
@@ -38,23 +37,17 @@ impl Extension for BlogExtension {
     fn filters(&self) -> Vec<TwigFilter> {
         vec![
             // `{{ "Hello, World!"|slug }}` is `hello-world`
-            TwigFilter::from_fn("slug", [], |call, args| {
-                let text = convert::to_string(&args[0], call.diagnostics())?;
-                let slug = text
-                    .to_string_lossy()
-                    .to_lowercase()
+            TwigFilter::typed("slug", |text: String| {
+                text.to_lowercase()
                     .split(|c: char| !c.is_alphanumeric())
                     .filter(|word| !word.is_empty())
                     .collect::<Vec<_>>()
-                    .join("-");
-                Ok(slug)
+                    .join("-")
             })
             .build(),
             // `{{ text|reading_time }}`: minutes at 200 words per minute, at least 1
-            TwigFilter::from_fn("reading_time", [], |call, args| {
-                let text = convert::to_string(&args[0], call.diagnostics())?;
-                let words = text.to_string_lossy().split_whitespace().count();
-                Ok(words.div_ceil(200).max(1))
+            TwigFilter::typed("reading_time", |text: String| {
+                text.split_whitespace().count().div_ceil(200).max(1)
             })
             .build(),
         ]
@@ -136,9 +129,9 @@ fn main() -> twig::Result<()> {
             "{% unless ready %}\nwaiting\n{% endif %}",
         ),
     ]));
-    env.add_extension(Arc::new(BlogExtension {
+    env.add_extension(BlogExtension {
         name: "Engine notes".to_owned(),
-    }))?;
+    })?;
 
     let posts = vec![
         context! {
