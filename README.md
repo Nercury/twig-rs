@@ -1,85 +1,164 @@
 # Twig template engine for Rust
 
 twig-rs renders [Twig](https://twig.symfony.com/) templates exactly like **Twig 3.31.1 on PHP 8.5.13** renders them:
-the same output bytes and the same error messages, so that templates work copy-pasted from PHP projects. Data,
-filters, functions, extensions, loaders and security policies are Rust; there is no PHP interpreter involved.
+the same output bytes, the same error messages, the same autoescaping and sandbox, so templates work copy-pasted
+from PHP projects. Data, filters, functions, loaders and security policies are Rust; there is no PHP interpreter
+involved. ([What "exactly" covers](#compatibility).)
+
+## Installation
+
+twig-rs is not on crates.io yet. Until version 0.2.0 is published, depend on the repository:
+
+```toml
+[dependencies]
+twig = { git = "https://github.com/Nercury/twig-rs" }
+```
+
+Building needs Rust 1.88 or newer and a C compiler: PCRE2, the regular expression library of Twig's `matches`
+operator, is compiled from the sources PHP bundles. The first build takes about a minute and a half (debug, measured
+on a 24-thread machine), and a release hello world is about 7.5 MB, mostly date, Unicode and charset tables and
+PCRE2. The `serde` feature is on by default (`default-features = false` leaves serde out).
+
+## A first template
 
 ```rust
-use twig::loader::ArrayLoader;
-use twig::{Environment, context};
+use twig::prelude::*;
 
 fn main() -> twig::Result<()> {
-    let env = Environment::new(ArrayLoader::new([
-        (
-            "base.html",
-            "<h1>{% block title %}{% endblock %}</h1><ul>{% block body %}{% endblock %}</ul>",
-        ),
-        (
-            "index.html",
-            "{% extends 'base.html' %}\
-             {% block title %}Hello {{ name }}!{% endblock %}\
-             {% block body %}{% for item in items %}<li>{{ item|upper }}</li>{% endfor %}{% endblock %}",
-        ),
-    ]));
-
-    // auto-escaping is on by default (`html`), as in Twig
-    let html = env.render("index.html", context! { name => "<world>", items => ["a", "b"] })?;
-    assert_eq!(html, "<h1>Hello &lt;world&gt;!</h1><ul><li>A</li><li>B</li></ul>");
+    let env = Environment::new(ArrayLoader::new([("hello", "Hello {{ name }}!")]));
+    println!("{}", env.render("hello", context! { name => "<world>" })?); // Hello &lt;world&gt;!
     Ok(())
 }
 ```
 
-A context is anything that converts into a PHP array (`context!`, a map, an array of pairs), and templates call the
-methods of Rust objects like those of PHP objects:
+## Templates on disk
+
+```rust,no_run
+use twig::prelude::*;
+
+fn main() -> twig::Result<()> {
+    // templates/base.html.twig, templates/page.html.twig, @admin/... in templates/admin/
+    let loader = FilesystemLoader::new(["templates"])?;
+    loader.add_path("templates/admin", "admin")?;
+    let env = Environment::with_options(
+        loader,
+        // in debug builds, edited templates are compiled again on the next render
+        EnvironmentOptions { debug: cfg!(debug_assertions), ..Default::default() },
+    );
+    print!("{}", env.render("page.html.twig", context! { title => "News" })?);
+    Ok(())
+}
+```
+
+## Data from Rust structs
 
 ```rust
-use twig::loader::ArrayLoader;
-use twig::value::object::ObjectBuilder;
-use twig::{Environment, context};
+use serde::Serialize;
+use twig::prelude::*;
+
+#[derive(Serialize)]
+struct Page {
+    title: String,
+    posts: Vec<Post>,
+}
+
+#[derive(Serialize)]
+struct Post {
+    title: String,
+    tags: Vec<String>,
+}
+
+fn main() -> twig::Result<()> {
+    let env = Environment::new(ArrayLoader::new([(
+        "blog",
+        "<h1>{{ title }}</h1>{% for post in posts %}<h2>{{ post.title }}</h2>{{ post.tags|join(', ') }}{% endfor %}",
+    )]));
+    let page = Page {
+        title: "Blog".into(),
+        posts: vec![Post { title: "Twig in Rust".into(), tags: vec!["rust".into(), "twig".into()] }],
+    };
+    // the struct's fields are the template's variables
+    let html = env.render("blog", twig::to_context(&page)?)?;
+    assert_eq!(html, "<h1>Blog</h1><h2>Twig in Rust</h2>rust, twig");
+    Ok(())
+}
+```
+
+## Learn more
+
+- **The template language** is Twig's, so Twig's documentation is twig-rs's syntax reference, as it is:
+  [Twig for Template Designers](https://twig.symfony.com/doc/3.x/templates.html) and the
+  [tags](https://twig.symfony.com/doc/3.x/tags/index.html),
+  [filters](https://twig.symfony.com/doc/3.x/filters/index.html),
+  [functions](https://twig.symfony.com/doc/3.x/functions/index.html) and
+  [tests](https://twig.symfony.com/doc/3.x/tests/index.html).
+- **The guide** is the `twig::guide` module of the crate documentation (`cargo doc --open`; on docs.rs once
+  published), one page per topic with tested examples: quick start, template data, loaders and reloading, errors,
+  Rust types as objects, autoescaping, extending Twig, the sandbox, threads. Its pages are Markdown files in
+  [`src/guide/`](src/guide/).
+- **Migrating**: [coming from PHP Twig](src/guide/coming_from_php_twig.md),
+  [coming from minijinja or Tera](src/guide/coming_from_minijinja_tera.md).
+- **What is included**: Twig's core, exactly. Symfony's `path()`, `asset()`, `|trans`, `form_*()` and the Twig Extra
+  filters are not Twig's and are not included; [what is included](src/guide/whats_included.md) shows how to add
+  simple versions. Deliberate differences from PHP are listed in [`reference/deviations.md`](reference/deviations.md).
+- **Examples**: [`examples/`](examples/README.md) (`cargo run --example hello`) and web framework integrations in
+  [`examples-web/`](examples-web/README.md).
+- **Editors**: Twig's editor plugins, language servers and formatters work as they are
+  ([editor tooling](src/guide/editor_tooling.md)).
+
+## Errors
+
+`{}` of an error is Twig's message, byte for byte. `{:#}` and `{:?}`, which `fn main() -> twig::Result<()>` and
+`unwrap()` print, add the template lines around the error:
+
+```rust
+use twig::prelude::*;
+
+fn main() {
+    let env = Environment::new(ArrayLoader::new([(
+        "index.html",
+        "<ul>\n{% for item in items %}\n  <li>{{ item|upper }</li>\n{% endfor %}\n</ul>",
+    )]));
+    let error = env.render("index.html", context! {}).unwrap_err();
+    assert_eq!(error.to_string(), "Unexpected \"}\" in \"index.html\" at line 3 column 21.");
+    assert_eq!(
+        format!("{error:#}"),
+        r#"Twig\Error\SyntaxError: Unexpected "}" in "index.html" at line 3 column 21.
+ --> index.html:3:21
+  |
+1 | <ul>
+2 | {% for item in items %}
+3 >   <li>{{ item|upper }</li>
+  |                     ^
+4 | {% endfor %}
+5 | </ul>"#
+    );
+}
+```
+
+## Objects and filters
+
+Templates call the methods of Rust objects like those of PHP objects, and filters, functions and tests are Rust
+closures with typed parameters:
+
+```rust
+use twig::prelude::*;
 
 fn main() -> twig::Result<()> {
     let env = Environment::new(ArrayLoader::new([(
         "index",
-        "{{ user.name }}{{ user.admin ? ' (admin)' }}: {{ greeting }}",
+        "{{ user.name|shout }}{{ user.admin ? ' (admin)' }}",
     )]));
+    env.add_filter(TwigFilter::typed("shout", |s: String| s.to_uppercase() + "!"))?;
     let user = ObjectBuilder::new("App\\User")
         .property("name", "Fabien")
         // `user.admin` calls `isAdmin()`, as in Twig
         .method("isAdmin", [], |_, _, _| Ok(true))
         .build();
-    let html = env.render("index", context! { user, greeting => "hello" })?;
-    assert_eq!(html, "Fabien (admin): hello");
-    assert_eq!(env.render_string("{{ a }}+{{ b }}", [("a", 1), ("b", 2)])?, "1+2");
+    assert_eq!(env.render("index", context! { user })?, "FABIEN! (admin)");
     Ok(())
 }
 ```
-
-Errors carry Twig's messages, template names and lines:
-
-```rust
-use twig::loader::ArrayLoader;
-use twig::{Array, Environment, EnvironmentOptions};
-
-fn main() {
-    let env = Environment::with_options(
-        ArrayLoader::new([("index.html", "{{ user.name }}")]),
-        EnvironmentOptions {
-            strict_variables: true,
-            ..Default::default()
-        },
-    );
-    let error = env.render("index.html", Array::new()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Variable \"user\" does not exist in \"index.html\" at line 1."
-    );
-}
-```
-
-The crate documentation (`cargo doc --open`) is the guide: data and the `context!` macro, serde, Rust types as PHP
-objects (`Object`, `ObjectBuilder`), autoescaping, filters, functions, tests, extensions, tags and node classes,
-loaders, the sandbox, templates from Rust (wrappers, blocks, macro namespaces, `BlockChain`), errors and PHP
-diagnostics, threads.
 
 ## Status
 
@@ -94,47 +173,8 @@ diagnostics, threads.
   found nothing new ([`research/fuzzing.md`](research/fuzzing.md)). Deliberate differences are listed in
   [`reference/deviations.md`](reference/deviations.md).
 - The API is being prepared for a first release ([`plans/product.md`](plans/product.md)); nothing is published on
-  crates.io yet.
-
-## Installation
-
-Version 0.2.0 is not on crates.io yet. Until it is, depend on the repository:
-
-```toml
-[dependencies]
-twig = { git = "https://github.com/Nercury/twig-rs" }
-# or, without serde (the default feature `serde` gives `twig::to_context` and `twig::to_value`):
-# twig = { git = "https://github.com/Nercury/twig-rs", default-features = false }
-```
-
-Once published, this becomes `twig = "0.2"` (`default-features = false` as above). Changes between versions are listed
-in [`CHANGELOG.md`](CHANGELOG.md).
-
-Building needs Rust 1.88 or newer and a C compiler (PCRE2 is compiled from the sources PHP bundles).
-
-### Multi-byte and other charsets: the `glibc-iconv` feature
-
-Templates convert charsets with PHP's `iconv()`: the `convert_encoding` filter, escaping with a `charset` option other
-than UTF-8, and `reverse`, `shuffle` and `random` under such a charset. By default twig-rs converts UTF-8, UTF-16,
-UTF-32, UCS-2, UCS-4 (with their byte-order variants), ASCII, ISO-8859-1, 218 single-byte charsets (ISO-8859-2 to
-ISO-8859-16, Windows-874 and Windows-1250 to Windows-1258, the IBM PC and EBCDIC codepages, KOI8, the Mac charsets,
-the ISO 646 variants, ...), the CJK multi-byte charsets (Shift_JIS, CP932, EUC-JP, EUC-JP-MS, GBK, GB18030, GB2312,
-BIG5, BIG5-HKSCS, EUC-KR, UHC, JOHAB, EUC-TW) and ISO-2022-JP, ISO-2022-JP-2 and ISO-2022-KR exactly like PHP on
-glibc, under all of glibc's names for them (1,093 of its 1,180), and any other charset glibc knows fails with
-`iconv(): conversion of charset "X" is not supported by twig-rs`.
-
-The `glibc-iconv` feature adds the other charsets (ISO-2022-CN, ISO-2022-JP-3, UTF-7, EUC-JISX0213, the EBCDIC
-double-byte codepages, ...) through the `twig-iconv` crate:
-
-```toml
-twig = { git = "https://github.com/Nercury/twig-rs", features = ["glibc-iconv"] }
-```
-
-`twig-iconv` reproduces glibc's iconv by following glibc's sources, so it is licensed under the **GNU LGPL 2.1 or
-later**, unlike the rest of twig-rs: a program built with the feature contains LGPL code and must meet the LGPL's
-conditions when it is distributed. Without the feature nothing LGPL-licensed is compiled in. An environment can also
-be given a converter explicitly (`EnvironmentOptions::iconv_backend`), for example `twig_iconv::GlibcIconv` or one of
-the program's own.
+  crates.io yet. Once 0.2.0 is published, the dependency becomes `twig = "0.2"`. Changes between versions are listed
+  in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Compatibility
 
@@ -153,20 +193,38 @@ unseeded randomness, recursion limits, charsets not converted yet, host APIs wit
 [`reference/deviations.md`](reference/deviations.md); anything else that differs is a bug. The pinned versions and
 the oracle image are in [`reference/target.md`](reference/target.md).
 
+### Charsets and the `glibc-iconv` feature
+
+By default twig-rs converts charsets (the `convert_encoding` filter, escaping with a `charset` other than UTF-8)
+exactly like PHP's `iconv()` on glibc for UTF-8, UTF-16, UTF-32, UCS-2, UCS-4, ASCII, ISO-8859-1, 218 other single-byte charsets, the
+CJK multi-byte charsets and ISO-2022-JP, -JP-2 and -KR (1,093 of glibc's 1,180 charset names), and fails with
+`iconv(): conversion of charset "X" is not supported by twig-rs` for the others (ISO-2022-CN, UTF-7, JIS X 0213,
+the EBCDIC double-byte codepages, ...). The `glibc-iconv` feature adds them through the `twig-iconv` crate:
+
+```toml
+twig = { git = "https://github.com/Nercury/twig-rs", features = ["glibc-iconv"] }
+```
+
+`twig-iconv` reproduces glibc's iconv by following glibc's sources, so it is licensed under the **GNU LGPL 2.1 or
+later**, unlike the rest of twig-rs: a program built with the feature contains LGPL code and must meet the LGPL's
+conditions when it is distributed. Without the feature nothing LGPL-licensed is compiled in. An environment can also
+be given a converter explicitly (`EnvironmentOptions::iconv_backend`), for example `twig_iconv::GlibcIconv` or one of
+the program's own.
+
 ## Examples
 
+[`examples/README.md`](examples/README.md) indexes the examples by task: a first program, templates on disk and
+embedded in the binary, serde data, error reports, reloading edited templates, a Symfony template with small
+versions of `path()`, `asset()` and `|trans`, `dump()`, filters, host objects, extensions, tags and node classes,
+the sandbox, and the lexer and parser. Each one runs on its own:
+
 ```bash
-cargo run --example hello                            # ArrayLoader, inheritance, a loop, auto-escaping
-cargo run --example filesystem                       # FilesystemLoader with a namespace (examples/templates/)
-cargo run --example host_objects                     # Rust types as PHP objects: Object by hand, ObjectBuilder
-cargo run --example custom_filter                    # filters made of Rust closures
-cargo run --example extension                        # an Extension with filters, a global and a tag
-cargo run --example custom_node                      # a tag of its own node class, compiled with lltl::Compiler
-cargo run --example sandbox                          # untrusted templates under a strict security policy
-cargo run --example serde_context                    # template data from serde
-cargo run --example lex_tokens                       # the tokens of templates/fos_login.html.twig
-cargo run --example parse_nodes -- '{% for user in users %}{{ user.name|upper }}{% endfor %}'
+cargo run --example hello
+cargo run --example errors
+cargo run --example symfony_shims
 ```
+
+Web framework integrations are in [`examples-web/`](examples-web/README.md).
 
 ## Performance
 

@@ -217,8 +217,8 @@ macro_rules! __context_value {
     };
 }
 
-/// The examples of `README.md`, compiled and run as doctests.
-#[cfg(doctest)]
+/// The examples of `README.md`, compiled and run as doctests (with the default features, which the README assumes).
+#[cfg(all(doctest, feature = "serde"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;
 
