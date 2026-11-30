@@ -38,6 +38,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::array::Array;
@@ -417,7 +418,7 @@ fn compare_double_to_string(d: f64, s: &[u8]) -> i32 {
 }
 
 /// What a recursion guard protects (`GC_PROTECT_RECURSION` flags).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Guard {
     /// An array table (`zend_hash_compare()` protects `ht1`).
     Table(usize),
@@ -427,10 +428,53 @@ enum Guard {
     ObjectTable(u64),
 }
 
+/// The recursion guards of one comparison, one per level of nesting: what PHP marks with `GC_PROTECT_RECURSION` (a flag
+/// on the table or object, checked in constant time). They are taken and released in last-in, first-out order; past
+/// [`GUARD_SET_MIN`] guards a set answers whether a guard is taken, so that a deep comparison stays linear.
+#[derive(Default)]
+struct Guards {
+    stack: Vec<Guard>,
+    set: Option<HashSet<Guard, foldhash::fast::RandomState>>,
+}
+
+/// How many guards [`Guards`] holds before it keeps them in a set too.
+const GUARD_SET_MIN: usize = 16;
+
+impl Guards {
+    fn contains(&self, g: Guard) -> bool {
+        match &self.set {
+            Some(set) => set.contains(&g),
+            None => self.stack.contains(&g),
+        }
+    }
+
+    fn push(&mut self, g: Guard) {
+        self.stack.push(g);
+        match &mut self.set {
+            Some(set) => {
+                set.insert(g);
+            }
+            None if self.stack.len() > GUARD_SET_MIN => {
+                self.set = Some(self.stack.iter().copied().collect());
+            }
+            None => {}
+        }
+    }
+
+    fn remove(&mut self, g: Guard) {
+        if let Some(pos) = self.stack.iter().rposition(|x| *x == g) {
+            self.stack.remove(pos);
+            if let Some(set) = &mut self.set {
+                set.remove(&g);
+            }
+        }
+    }
+}
+
 /// `zend_compare()` with the recursion guards of one comparison.
 struct Comparer<'d> {
     diag: &'d mut dyn Diagnostics,
-    guards: Vec<Guard>,
+    guards: Guards,
     /// The `zend_hash_compare()` calls under way (see [`MAX_COMPARE_DEPTH`]).
     depth: usize,
 }
@@ -444,13 +488,13 @@ impl<'d> Comparer<'d> {
     fn new(diag: &'d mut dyn Diagnostics) -> Self {
         Comparer {
             diag,
-            guards: Vec::new(),
+            guards: Guards::default(),
             depth: 0,
         }
     }
 
     fn protect(&mut self, g: Guard) -> PhpResult<()> {
-        if self.guards.contains(&g) {
+        if self.guards.contains(g) {
             return Err(nesting_error());
         }
         self.guards.push(g);
@@ -458,9 +502,7 @@ impl<'d> Comparer<'d> {
     }
 
     fn unprotect(&mut self, g: Guard) {
-        if let Some(pos) = self.guards.iter().rposition(|x| *x == g) {
-            self.guards.remove(pos);
-        }
+        self.guards.remove(g);
     }
 
     /// Port of `zend_compare()`.
@@ -973,5 +1015,46 @@ mod tests {
             err.to_string(),
             "Error: Nesting level too deep - recursive dependency?"
         );
+    }
+
+    /// A cycle found below more levels than the guards keep in their list (the set takes over), and the guards
+    /// released in order.
+    #[test]
+    fn recursion_below_many_levels() {
+        let deep = |o: Value| {
+            let mut v = o;
+            for _ in 0..3 * GUARD_SET_MIN {
+                v = Value::Array(Array::from_values([v]));
+            }
+            v
+        };
+        let a = StdClass::new().into_ref();
+        a.write_property(b"self", deep(Value::Object(a.clone())), &mut Vec::new())
+            .unwrap();
+        let b = StdClass::new().into_ref();
+        b.write_property(b"self", deep(Value::Object(b.clone())), &mut Vec::new())
+            .unwrap();
+        let err = compare(
+            &deep(Value::Object(a)),
+            &deep(Value::Object(b)),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Error: Nesting level too deep - recursive dependency?"
+        );
+
+        let mut guards = Guards::default();
+        for i in 0..3 * GUARD_SET_MIN {
+            assert!(!guards.contains(Guard::Table(i)));
+            guards.push(Guard::Table(i));
+        }
+        assert!(guards.contains(Guard::Table(0)));
+        for i in (0..3 * GUARD_SET_MIN).rev() {
+            guards.remove(Guard::Table(i));
+            assert!(!guards.contains(Guard::Table(i)));
+            assert_eq!(i > 0, guards.contains(Guard::Table(0)));
+        }
     }
 }
