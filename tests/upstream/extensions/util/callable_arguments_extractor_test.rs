@@ -238,7 +238,7 @@ fn test_get_arguments_with_wrong_named_argument_names() {
 fn custom_function_parameters() -> Vec<P> {
     vec![
         P::required("arg1"),
-        P::optional("arg2", "default".into()),
+        P::optional("arg2", "default"),
         P::optional("arg3", ConstantValue::Array(Vec::new())),
     ]
 }

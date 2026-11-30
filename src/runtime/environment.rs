@@ -856,7 +856,8 @@ impl Environment {
     ///
     /// `Unable to add filter "%s" as extensions have already been initialized.` and `Filter "%s" is already
     /// registered.`
-    pub fn add_filter(&self, filter: TwigFilter) -> Result<()> {
+    pub fn add_filter(&self, filter: impl Into<TwigFilter>) -> Result<()> {
+        let filter = filter.into();
         self.with_extensions_mut(|set| set.add_filter(filter))
     }
 
@@ -865,7 +866,8 @@ impl Environment {
     /// # Errors
     ///
     /// As [`add_filter`](Self::add_filter), for functions.
-    pub fn add_function(&self, function: TwigFunction) -> Result<()> {
+    pub fn add_function(&self, function: impl Into<TwigFunction>) -> Result<()> {
+        let function = function.into();
         self.with_extensions_mut(|set| set.add_function(function))
     }
 
@@ -874,7 +876,8 @@ impl Environment {
     /// # Errors
     ///
     /// As [`add_filter`](Self::add_filter), for tests.
-    pub fn add_test(&self, test: TwigTest) -> Result<()> {
+    pub fn add_test(&self, test: impl Into<TwigTest>) -> Result<()> {
+        let test = test.into();
         self.with_extensions_mut(|set| set.add_test(test))
     }
 

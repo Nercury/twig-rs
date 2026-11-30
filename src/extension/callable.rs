@@ -4,9 +4,10 @@
 //! A callable is the metadata the parser and the compiler need (name, options, node class, the PHP parameter list
 //! used to bind named arguments) plus a runtime slot ([`PhpCallable::runtime`]) that the runtime phase fills.
 //!
-//! [`TwigFilter::from_fn`], [`TwigFunction::from_fn`] and [`TwigTest::from_fn`] build both from a Rust closure and the
-//! list of its template parameters, with the options as builder methods ([`FilterBuilder`], [`FunctionBuilder`],
-//! [`TestBuilder`]).
+//! [`TwigFilter::typed`], [`TwigFunction::typed`] and [`TwigTest::typed`] build both from a Rust closure with typed
+//! parameters, [`TwigFilter::from_fn`], [`TwigFunction::from_fn`] and [`TwigTest::from_fn`] from a closure receiving PHP
+//! values and the list of its template parameters, with the options as builder methods ([`FilterBuilder`],
+//! [`FunctionBuilder`], [`TestBuilder`]).
 
 use std::any::Any;
 use std::collections::HashSet;
@@ -14,12 +15,14 @@ use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use twig_value::object::{FunctionKind, Param};
+use twig_value::param::DeclaredType;
 use twig_value::{Array, ArrayKey, PhpString, Value};
 
 use crate::ast::{Arguments, ArrayKey as ConstantKey, ConstantValue, Expr};
 use crate::deprecation::{Deprecation, DeprecationSink};
 use crate::error::Result;
 use crate::extension::runtime::{Call, CallResult, CallableRuntime};
+use crate::extension::typed::{self, TypedArgs, TypedBody, TypedFn};
 use crate::parser::Parser;
 
 /// The callable behind a Twig filter, function or test, described the way PHP reflection sees it.
@@ -98,11 +101,12 @@ impl CallableParameter {
         }
     }
 
-    /// A parameter with a default value (`ConstantValue::Null`, or `"text".into()`, `1.into()`, `true.into()`).
-    pub fn optional(name: &str, default: ConstantValue) -> Self {
+    /// A parameter with a default value: `ConstantValue::Null`, a string, an integer, a float or a bool
+    /// (`CallableParameter::optional("times", 1)`).
+    pub fn optional(name: &str, default: impl Into<ConstantValue>) -> Self {
         CallableParameter {
             name: name.to_owned(),
-            default: ParameterDefault::Value(default),
+            default: ParameterDefault::Value(default.into()),
             variadic: false,
             array_type: false,
             coercion_safe: false,
@@ -992,9 +996,63 @@ impl fmt::Display for TwigCallable {
 // ---- callables made of Rust closures ------------------------------------------------------------------------------
 
 impl TwigFilter {
-    /// A filter made of a Rust closure: `parameters` are the template arguments the filter takes after its input,
-    /// `function` the implementation. Twig's options are methods of the returned [`FilterBuilder`], whose
-    /// [`build`](FilterBuilder::build) makes the filter.
+    /// A filter made of a Rust closure with typed parameters: the first receives the filtered value, the others the
+    /// template arguments. Each parameter type stands for a PHP parameter type (`String` for `string`, `i64` for
+    /// `int`, `f64` for `float`, `bool`, [`Array`] for `array`, `Option<T>` for `?T`, [`Value`] for an untyped
+    /// parameter; see [`TypedArg`](super::TypedArg)), and the arguments are converted exactly as PHP converts the
+    /// arguments of a typed closure in coercive mode, with PHP's `TypeError`s and deprecations. The closure returns a
+    /// value ([`TypedReturn`](super::TypedReturn): strings, numbers, `bool`, `Option`, `Vec`, [`Value`], `Markup`
+    /// values, ...) or a `Result` whose error is the exception the filter throws.
+    ///
+    /// The template parameters are named `arg1`, `arg2`, ... until [`params`](FilterBuilder::params) names them and
+    /// gives them defaults; Twig's options are the other methods of the returned [`FilterBuilder`]. A closure whose
+    /// first parameter is `&mut Call<'_>` also gets the [`Call`] (the environment, the context of a `needs_context`
+    /// filter, PHP diagnostics). [`from_fn`](Self::from_fn) gives full control over the conversions.
+    ///
+    /// ```
+    /// use twig::extension::CallableParameter;
+    /// use twig::{Environment, TwigFilter, context, loader::ArrayLoader};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([(
+    ///     "index",
+    ///     "{{ name|shout }} {{ name|repeat(3) }} {{ 'ab'|repeat(times: '2', sep: '-') }} {{ 7|repeat }}",
+    /// )]));
+    /// env.add_filter(TwigFilter::typed("shout", |s: String| s.to_uppercase() + "!"))?;
+    /// env.add_filter(
+    ///     TwigFilter::typed("repeat", |s: String, times: i64, sep: String| {
+    ///         vec![s; usize::try_from(times).unwrap_or(0)].join(&sep)
+    ///     })
+    ///     .params([CallableParameter::optional("times", 2), CallableParameter::optional("sep", "")]),
+    /// )?;
+    /// assert_eq!(env.render("index", context! { name => "hey" })?, "HEY! heyheyhey ab-ab 77");
+    ///
+    /// // `{{ [1]|shout }}` throws PHP's TypeError, which the template wraps
+    /// let env = Environment::new(ArrayLoader::new([("index", "{{ [1]|shout }}")]));
+    /// env.add_filter(TwigFilter::typed("shout", |s: String| s.to_uppercase() + "!"))?;
+    /// assert_eq!(
+    ///     env.render("index", context! {}).unwrap_err().to_string(),
+    ///     "An exception has been thrown during the rendering of a template (\"{closure}(): Argument #1 ($value) \
+    ///      must be of type string, array given\") in \"index\" at line 1.",
+    /// );
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    pub fn typed<M, F>(name: impl Into<Vec<u8>>, function: F) -> FilterBuilder
+    where
+        M: 'static,
+        F: TypedFn<M>,
+    {
+        FilterBuilder {
+            name: name.into(),
+            signature: Signature::typed(true, F::parameter_types()),
+            body: Body::typed(function),
+            options: FilterOptions::default(),
+        }
+    }
+
+    /// A filter made of a Rust closure that receives the arguments as PHP values: `parameters` are the template
+    /// arguments the filter takes after its input, `function` the implementation. Twig's options are methods of the
+    /// returned [`FilterBuilder`], whose [`build`](FilterBuilder::build) makes the filter. [`typed`](Self::typed) is
+    /// shorter when PHP's conversions of typed parameters are what the filter needs.
     ///
     /// The parameters are PHP parameters (see [`CallableParameter`]): Twig binds named template arguments to them by
     /// name, fills skipped optional ones with their defaults and reports missing ones (`Value for argument "x" is
@@ -1039,23 +1097,63 @@ impl TwigFilter {
         R: Into<Value>,
         F: Fn(&mut Call<'_>, &[Value]) -> CallResult<R> + Send + Sync + 'static,
     {
-        let parameters: Vec<CallableParameter> = parameters.into_iter().collect();
-        let input = input_parameter_name(&parameters);
-        let runtime = closure_runtime(Some(input.as_str()), &parameters, function);
         FilterBuilder {
             name: name.into(),
-            parameters,
-            input,
-            runtime,
+            signature: Signature::untyped(true, parameters.into_iter().collect()),
+            body: Body::values(function),
             options: FilterOptions::default(),
         }
     }
 }
 
 impl TwigFunction {
-    /// A function made of a Rust closure: `parameters` are its template arguments, `function` the implementation.
-    /// Twig's options are methods of the returned [`FunctionBuilder`], whose [`build`](FunctionBuilder::build) makes
-    /// the function.
+    /// A function made of a Rust closure with typed parameters, one per template argument; see
+    /// [`TwigFilter::typed`] for the parameter and return types, the conversions and the names. The options are the
+    /// methods of the returned [`FunctionBuilder`].
+    ///
+    /// ```
+    /// use twig::extension::{Call, CallableParameter, ConstantValue};
+    /// use twig::{Environment, TwigFunction, Value, context, loader::ArrayLoader};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([(
+    ///     "index",
+    ///     "{{ greet() }}, {{ greet('Bob') }}, {{ percent(1, 3) }}, {{ percent(total: 0, part: 1) ?? 'n/a' }}",
+    /// )]));
+    /// // without a name, the `user` of the template's context: the closure takes the `Call` first
+    /// let mut greet = TwigFunction::typed("greet", |call: &mut Call<'_>, name: Option<String>| {
+    ///     let user = call.context().get_str(b"user").and_then(Value::as_str).map(ToString::to_string);
+    ///     format!("Hello {}", name.or(user).unwrap_or_default())
+    /// });
+    /// greet.params([CallableParameter::optional("name", ConstantValue::Null)]).needs_context();
+    /// env.add_function(greet)?;
+    /// env.add_function(
+    ///     TwigFunction::typed("percent", |part: f64, total: f64| {
+    ///         (total != 0.0).then(|| format!("{:.1}%", part / total * 100.0))
+    ///     })
+    ///     .params(["part", "total"]),
+    /// )?;
+    /// assert_eq!(
+    ///     env.render("index", context! { user => "Alice" })?,
+    ///     "Hello Alice, Hello Bob, 33.3%, n/a",
+    /// );
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    pub fn typed<M, F>(name: impl Into<Vec<u8>>, function: F) -> FunctionBuilder
+    where
+        M: 'static,
+        F: TypedFn<M>,
+    {
+        FunctionBuilder {
+            name: name.into(),
+            signature: Signature::typed(false, F::parameter_types()),
+            body: Body::typed(function),
+            options: FunctionOptions::default(),
+        }
+    }
+
+    /// A function made of a Rust closure that receives the arguments as PHP values: `parameters` are its template
+    /// arguments, `function` the implementation. Twig's options are methods of the returned [`FunctionBuilder`], whose
+    /// [`build`](FunctionBuilder::build) makes the function.
     ///
     /// `function` receives the [`Call`] and one value per parameter (the argument given, else the default); see
     /// [`TwigFilter::from_fn`] for the parameters, the binding of the arguments and the result.
@@ -1092,21 +1190,51 @@ impl TwigFunction {
         R: Into<Value>,
         F: Fn(&mut Call<'_>, &[Value]) -> CallResult<R> + Send + Sync + 'static,
     {
-        let parameters: Vec<CallableParameter> = parameters.into_iter().collect();
-        let runtime = closure_runtime(None, &parameters, function);
         FunctionBuilder {
             name: name.into(),
-            parameters,
-            runtime,
+            signature: Signature::untyped(false, parameters.into_iter().collect()),
+            body: Body::values(function),
             options: FunctionOptions::default(),
         }
     }
 }
 
 impl TwigTest {
-    /// A test made of a Rust closure: `parameters` are the template arguments the test takes after the tested value,
-    /// `function` the implementation, which typically returns a `bool`. Twig's options are methods of the returned
-    /// [`TestBuilder`], whose [`build`](TestBuilder::build) makes the test.
+    /// A test made of a Rust closure with typed parameters, typically returning a `bool`: the first receives the
+    /// tested value, the others the template arguments; see [`TwigFilter::typed`] for the parameter and return types,
+    /// the conversions and the names. The options are the methods of the returned [`TestBuilder`].
+    ///
+    /// ```
+    /// use twig::{Environment, TwigTest, context, loader::ArrayLoader};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([(
+    ///     "index",
+    ///     "{% for n in [7, '9', 12.0] %}{{ n is prime ? 'y' : 'n' }}{{ n is multiple of(3) ? '3' }} {% endfor %}",
+    /// )]));
+    /// env.add_test(TwigTest::typed("prime", |n: i64| {
+    ///     n > 1 && (2..n).take_while(|d| d * d <= n).all(|d| n % d != 0)
+    /// }))?;
+    /// env.add_test(TwigTest::typed("multiple of", |n: i64, of: i64| of != 0 && n % of == 0))?;
+    /// assert_eq!(env.render("index", context! {})?, "y n3 n3 ");
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    pub fn typed<M, F>(name: impl Into<Vec<u8>>, function: F) -> TestBuilder
+    where
+        M: 'static,
+        F: TypedFn<M>,
+    {
+        TestBuilder {
+            name: name.into(),
+            signature: Signature::typed(true, F::parameter_types()),
+            body: Body::typed(function),
+            options: TestOptions::default(),
+        }
+    }
+
+    /// A test made of a Rust closure that receives the arguments as PHP values: `parameters` are the template
+    /// arguments the test takes after the tested value, `function` the implementation, which typically returns a
+    /// `bool`. Twig's options are methods of the returned [`TestBuilder`], whose [`build`](TestBuilder::build) makes
+    /// the test.
     ///
     /// `function` receives the [`Call`] and the arguments: the tested value, then one value per parameter (the
     /// argument given, else the default); see [`TwigFilter::from_fn`] for the parameters, the binding of the
@@ -1138,14 +1266,10 @@ impl TwigTest {
         R: Into<Value>,
         F: Fn(&mut Call<'_>, &[Value]) -> CallResult<R> + Send + Sync + 'static,
     {
-        let parameters: Vec<CallableParameter> = parameters.into_iter().collect();
-        let input = input_parameter_name(&parameters);
-        let runtime = closure_runtime(Some(input.as_str()), &parameters, function);
         TestBuilder {
             name: name.into(),
-            parameters,
-            input,
-            runtime,
+            signature: Signature::untyped(true, parameters.into_iter().collect()),
+            body: Body::values(function),
             options: TestOptions::default(),
         }
     }
@@ -1164,7 +1288,31 @@ macro_rules! flag_setters {
 
 /// The builder methods of every callable type's common options.
 macro_rules! common_setters {
-    ($node_class:ty) => {
+    ($node_class:ty, $kind:literal) => {
+        /// Names the template parameters and gives them defaults, in order: `params(["text", "times"])`, or
+        /// `params([CallableParameter::required("text"), CallableParameter::optional("times", 2)])`. Templates pass
+        /// arguments by these names, omitted optional ones take their default (converted like an argument for a
+        /// typed closure), and Twig's errors name them (`Value for argument "text" is required`, `Unknown argument
+        /// "x"`).
+        ///
+        /// For a callable made by `typed` the list names the closure's template parameters (after the input of a
+        /// filter or test) in order, and the parameters it leaves out keep their names `argN`; a default must be a
+        /// value of the parameter's type (`ConstantValue::Null` only for an `Option`). For a callable made by
+        /// `from_fn` the list replaces the one given to `from_fn`.
+        ///
+        /// # Panics
+        ///
+        /// For a callable made by `typed`, when the list is longer than the closure's template parameters.
+        pub fn params<I>(&mut self, parameters: I) -> &mut Self
+        where
+            I: IntoIterator,
+            I::Item: Into<CallableParameter>,
+        {
+            let parameters = parameters.into_iter().map(Into::into).collect();
+            self.signature.set_params(parameters, $kind, &self.name);
+            self
+        }
+
         flag_setters! {
             /// Twig's `needs_is_sandboxed` option: Twig passes whether the calling template runs sandboxed, which
             /// the implementation reads with [`Call::is_sandboxed`].
@@ -1229,21 +1377,21 @@ macro_rules! call_setters {
     };
 }
 
-/// Builds a [`TwigFilter`] made of a Rust closure; made by [`TwigFilter::from_fn`].
+/// Builds a [`TwigFilter`] made of a Rust closure; made by [`TwigFilter::typed`] and [`TwigFilter::from_fn`].
 ///
 /// The methods set Twig's filter options and return the builder, so that they chain;
-/// [`build`](FilterBuilder::build) makes the filter (and can be called again for another one).
+/// [`build`](FilterBuilder::build) makes the filter (and can be called again for another one). The builder also
+/// converts into the filter, so [`Environment::add_filter`](crate::Environment::add_filter) takes it as it is.
 #[derive(Clone)]
 pub struct FilterBuilder {
     name: Vec<u8>,
-    parameters: Vec<CallableParameter>,
-    input: String,
-    runtime: CallableRuntime,
+    signature: Signature,
+    body: Body,
     options: FilterOptions,
 }
 
 impl FilterBuilder {
-    common_setters!(FilterNodeClass);
+    common_setters!(FilterNodeClass, "filter");
     call_setters!();
 
     /// Twig's `pre_escape` option: the input is escaped with this strategy (e.g. `html`) before the filter runs,
@@ -1277,31 +1425,26 @@ impl FilterBuilder {
             o.needs_context,
             o.needs_is_sandboxed,
         ];
-        let callable = closure_callable(
-            &self.name,
-            injected,
-            Some(self.input.as_str()),
-            &self.parameters,
-            &self.runtime,
-        );
+        let callable = self.signature.callable(&self.name, injected, &self.body);
         TwigFilter::new(self.name.clone(), Some(callable), self.options.clone())
     }
 }
 
-/// Builds a [`TwigFunction`] made of a Rust closure; made by [`TwigFunction::from_fn`].
+/// Builds a [`TwigFunction`] made of a Rust closure; made by [`TwigFunction::typed`] and [`TwigFunction::from_fn`].
 ///
 /// The methods set Twig's function options and return the builder, so that they chain;
-/// [`build`](FunctionBuilder::build) makes the function (and can be called again for another one).
+/// [`build`](FunctionBuilder::build) makes the function (and can be called again for another one). The builder also
+/// converts into the function, so [`Environment::add_function`](crate::Environment::add_function) takes it as it is.
 #[derive(Clone)]
 pub struct FunctionBuilder {
     name: Vec<u8>,
-    parameters: Vec<CallableParameter>,
-    runtime: CallableRuntime,
+    signature: Signature,
+    body: Body,
     options: FunctionOptions,
 }
 
 impl FunctionBuilder {
-    common_setters!(FunctionNodeClass);
+    common_setters!(FunctionNodeClass, "function");
     call_setters!();
 
     /// Twig's `parser_callable` option: builds the node of a call at parse time instead of the node class.
@@ -1330,28 +1473,27 @@ impl FunctionBuilder {
             o.needs_context,
             o.needs_is_sandboxed,
         ];
-        let callable =
-            closure_callable(&self.name, injected, None, &self.parameters, &self.runtime);
+        let callable = self.signature.callable(&self.name, injected, &self.body);
         TwigFunction::new(self.name.clone(), Some(callable), self.options.clone())
     }
 }
 
-/// Builds a [`TwigTest`] made of a Rust closure; made by [`TwigTest::from_fn`].
+/// Builds a [`TwigTest`] made of a Rust closure; made by [`TwigTest::typed`] and [`TwigTest::from_fn`].
 ///
 /// The methods set Twig's test options and return the builder, so that they chain;
-/// [`build`](TestBuilder::build) makes the test (and can be called again for another one). Tests never receive the
-/// charset, the environment or the context (Twig's `TwigTest` ignores those options).
+/// [`build`](TestBuilder::build) makes the test (and can be called again for another one). The builder also converts
+/// into the test, so [`Environment::add_test`](crate::Environment::add_test) takes it as it is. Tests never receive
+/// the charset, the environment or the context (Twig's `TwigTest` ignores those options).
 #[derive(Clone)]
 pub struct TestBuilder {
     name: Vec<u8>,
-    parameters: Vec<CallableParameter>,
-    input: String,
-    runtime: CallableRuntime,
+    signature: Signature,
+    body: Body,
     options: TestOptions,
 }
 
 impl TestBuilder {
-    common_setters!(TestNodeClass);
+    common_setters!(TestNodeClass, "test");
 
     flag_setters! {
         /// Twig's `one_mandatory_argument` option: the test takes exactly one argument, which may be written
@@ -1367,89 +1509,219 @@ impl TestBuilder {
     /// The test.
     pub fn build(&self) -> TwigTest {
         let injected = [false, false, false, self.options.needs_is_sandboxed];
-        let callable = closure_callable(
-            &self.name,
-            injected,
-            Some(self.input.as_str()),
-            &self.parameters,
-            &self.runtime,
-        );
+        let callable = self.signature.callable(&self.name, injected, &self.body);
         TwigTest::new(self.name.clone(), Some(callable), self.options.clone())
     }
 }
 
-macro_rules! debug_builder {
-    ($($ty:ident),*) => {$(
-        impl fmt::Debug for $ty {
+/// `Debug` for the builders and their conversions into the callables they build.
+macro_rules! builder_conversions {
+    ($($builder:ident => $callable:ident),*) => {$(
+        impl fmt::Debug for $builder {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.debug_struct(stringify!($ty))
+                f.debug_struct(stringify!($builder))
                     .field("name", &String::from_utf8_lossy(&self.name))
-                    .field("parameters", &self.parameters)
+                    .field("parameters", &self.signature.parameters)
                     .finish_non_exhaustive()
+            }
+        }
+
+        impl From<$builder> for $callable {
+            /// The built callable ([`build`]($builder::build)).
+            fn from(builder: $builder) -> Self {
+                builder.build()
+            }
+        }
+
+        impl From<&$builder> for $callable {
+            /// The built callable ([`build`]($builder::build)).
+            fn from(builder: &$builder) -> Self {
+                builder.build()
+            }
+        }
+
+        impl From<&mut $builder> for $callable {
+            /// The built callable ([`build`]($builder::build)), for a chain of option methods
+            /// (`TwigFilter::typed(..).is_safe(["html"])`).
+            fn from(builder: &mut $builder) -> Self {
+                builder.build()
             }
         }
     )*};
 }
 
-debug_builder!(FilterBuilder, FunctionBuilder, TestBuilder);
+builder_conversions!(
+    FilterBuilder => TwigFilter,
+    FunctionBuilder => TwigFunction,
+    TestBuilder => TwigTest
+);
 
-/// The name of the PHP parameter that receives the input of a filter or test made by `from_fn`: `value`, with `_`
-/// appended until no declared parameter has the name, so that a named argument only ever reaches a declared parameter.
+/// The implementation of a callable made of a Rust closure, which `build()` binds to the final parameter list.
+#[derive(Clone)]
+enum Body {
+    /// `from_fn`: the closure receives the bound values.
+    Values(Arc<ValuesFn>),
+    /// `typed`: the closure receives the values converted to its parameter types.
+    Typed(Arc<dyn TypedBody>),
+}
+
+type ValuesFn = dyn Fn(&mut Call<'_>, &[Value]) -> CallResult + Send + Sync;
+
+impl Body {
+    fn values<R, F>(function: F) -> Self
+    where
+        R: Into<Value>,
+        F: Fn(&mut Call<'_>, &[Value]) -> CallResult<R> + Send + Sync + 'static,
+    {
+        Body::Values(Arc::new(move |call: &mut Call<'_>, args: &[Value]| {
+            function(call, args).map(Into::into)
+        }))
+    }
+
+    fn typed<M: 'static, F: TypedFn<M>>(function: F) -> Self {
+        Body::Typed(typed::body(function))
+    }
+}
+
+/// The PHP parameters of a callable made of a Rust closure after those Twig injects: the input of a filter or test,
+/// then the template parameters.
+#[derive(Clone)]
+struct Signature {
+    /// The input of a filter or test (`value`, see [`input_parameter_name`]).
+    input: Option<CallableParameter>,
+    /// The template parameters.
+    parameters: Vec<CallableParameter>,
+    /// For a typed closure: the PHP types of the template parameters (the input's type is applied already).
+    types: Option<Vec<DeclaredType<'static>>>,
+}
+
+impl Signature {
+    /// The parameters of `from_fn`.
+    fn untyped(has_input: bool, parameters: Vec<CallableParameter>) -> Self {
+        let input =
+            has_input.then(|| CallableParameter::required(&input_parameter_name(&parameters)));
+        Signature {
+            input,
+            parameters,
+            types: None,
+        }
+    }
+
+    /// The parameters of a typed closure whose parameters have these types (the input's first for a filter or
+    /// test): named `arg1`, `arg2`, ... and marked with what their types tell Twig's reflection (`array`, safe from
+    /// string coercion). The input of a filter or test closure without parameters is untyped (and ignored).
+    fn typed(has_input: bool, types: Vec<DeclaredType<'static>>) -> Self {
+        let mut types = types.into_iter();
+        let input_type = if has_input { types.next() } else { None };
+        let types: Vec<DeclaredType<'static>> = types.collect();
+        let parameters: Vec<CallableParameter> = types
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| {
+                typed::apply_type(CallableParameter::required(&format!("arg{}", i + 1)), ty)
+            })
+            .collect();
+        let input = has_input.then(|| {
+            let input = CallableParameter::required(&input_parameter_name(&parameters));
+            match &input_type {
+                Some(ty) => typed::apply_type(input, ty),
+                None => input,
+            }
+        });
+        Signature {
+            input,
+            parameters,
+            types: Some(types),
+        }
+    }
+
+    /// `params()`: names the template parameters of the `kind` (`filter`, ...) `name` and gives them defaults.
+    fn set_params(&mut self, parameters: Vec<CallableParameter>, kind: &str, name: &[u8]) {
+        match &self.types {
+            None => self.parameters = parameters,
+            Some(types) => {
+                assert!(
+                    parameters.len() <= types.len(),
+                    "{kind} \"{}\": {} parameters given for a closure with {} template parameters",
+                    String::from_utf8_lossy(name),
+                    parameters.len(),
+                    types.len()
+                );
+                for ((slot, parameter), ty) in self.parameters.iter_mut().zip(parameters).zip(types)
+                {
+                    *slot = typed::apply_type(parameter, ty);
+                }
+            }
+        }
+        if let Some(input) = &mut self.input {
+            input.name = input_parameter_name(&self.parameters);
+        }
+    }
+
+    /// The PHP callable Twig reflects, with its runtime attached: a closure whose parameters are, in
+    /// `CallExpression::compileArguments()`'s order, one for each value Twig injects (`injected`: the charset, the
+    /// environment, the context, the sandbox state), one for each `*` of a dynamic `name`, the input of a filter or
+    /// test, then the template parameters.
+    fn callable(&self, name: &[u8], injected: [bool; 4], body: &Body) -> PhpCallable {
+        const INJECTED: [&str; 4] = ["charset", "env", "context", "isSandboxed"];
+        let mut parameters: Vec<CallableParameter> = INJECTED
+            .into_iter()
+            .zip(injected)
+            .filter(|&(_, needed)| needed)
+            .map(|(name, _)| CallableParameter::required(name))
+            .collect();
+        let dynamic = name.iter().filter(|&&byte| byte == b'*').count();
+        parameters.extend((1..=dynamic).map(|i| CallableParameter::required(&format!("arg{i}"))));
+        // PHP's 1-based position of the input (or of the first template parameter of a function), which the
+        // messages about typed parameters name
+        let first_position = u32::try_from(parameters.len() + 1).unwrap_or(u32::MAX);
+        parameters.extend(self.input.iter().cloned());
+        parameters.extend_from_slice(&self.parameters);
+        let callable = PhpCallable::closure(parameters);
+        self.runtime(body, first_position).attach(&callable);
+        callable
+    }
+
+    /// The runtime: binds the arguments of a call to the input parameter (filters and tests) and the template
+    /// parameters as PHP binds the arguments of a closure (`FunctionKind::User`: defaults for omitted optional
+    /// parameters, extra positional arguments ignored, a variadic parameter collecting the rest), then calls the
+    /// closure with the bound values, converted to its parameter types for a typed closure.
+    fn runtime(&self, body: &Body, first_position: u32) -> CallableRuntime {
+        let mut parameters: Vec<Param> = Vec::with_capacity(self.parameters.len() + 1);
+        parameters.extend(
+            self.input
+                .iter()
+                .map(|input| Param::required(intern(&input.name))),
+        );
+        parameters.extend(self.parameters.iter().map(binding_parameter));
+        match body {
+            Body::Values(function) => {
+                let function = Arc::clone(function);
+                CallableRuntime::new(move |call| {
+                    let arguments = call.bind("{closure}", &parameters, FunctionKind::User)?;
+                    function(call, &arguments)
+                })
+            }
+            Body::Typed(function) => {
+                let function = Arc::clone(function);
+                let names: Vec<&'static str> = parameters.iter().map(|p| p.name).collect();
+                CallableRuntime::new(move |call| {
+                    let arguments = call.bind("{closure}", &parameters, FunctionKind::User)?;
+                    function.call(TypedArgs::new(call, arguments, &names, first_position))
+                })
+            }
+        }
+    }
+}
+
+/// The name of the PHP parameter that receives the input of a filter or test made of a closure: `value`, with `_`
+/// appended until no template parameter has the name, so that a named argument only ever reaches a template parameter.
 fn input_parameter_name(declared: &[CallableParameter]) -> String {
     let mut name = String::from("value");
     while declared.iter().any(|parameter| parameter.name == name) {
         name.push('_');
     }
     name
-}
-
-/// The runtime of a callable made by `from_fn`: binds the arguments of a call to the input parameter (filters and
-/// tests) and the declared parameters as PHP binds the arguments of a closure (`FunctionKind::User`: defaults for
-/// omitted optional parameters, extra positional arguments ignored, a variadic parameter collecting the rest), then
-/// calls `function` with the bound values.
-fn closure_runtime<R, F>(
-    input: Option<&str>,
-    declared: &[CallableParameter],
-    function: F,
-) -> CallableRuntime
-where
-    R: Into<Value>,
-    F: Fn(&mut Call<'_>, &[Value]) -> CallResult<R> + Send + Sync + 'static,
-{
-    let mut parameters: Vec<Param> = Vec::with_capacity(declared.len() + 1);
-    parameters.extend(input.map(|name| Param::required(intern(name))));
-    parameters.extend(declared.iter().map(binding_parameter));
-    CallableRuntime::new(move |call| {
-        let arguments = call.bind("{closure}", &parameters, FunctionKind::User)?;
-        function(call, &arguments).map(Into::into)
-    })
-}
-
-/// The PHP callable Twig reflects for a callable made by `from_fn`, with `runtime` attached: a closure whose
-/// parameters are, in `CallExpression::compileArguments()`'s order, one for each value Twig injects (`injected`: the
-/// charset, the environment, the context, the sandbox state), one for each `*` of a dynamic `name`, the input of a
-/// filter or test, then the declared parameters.
-fn closure_callable(
-    name: &[u8],
-    injected: [bool; 4],
-    input: Option<&str>,
-    declared: &[CallableParameter],
-    runtime: &CallableRuntime,
-) -> PhpCallable {
-    const INJECTED: [&str; 4] = ["charset", "env", "context", "isSandboxed"];
-    let mut parameters: Vec<CallableParameter> = INJECTED
-        .into_iter()
-        .zip(injected)
-        .filter(|&(_, needed)| needed)
-        .map(|(name, _)| CallableParameter::required(name))
-        .collect();
-    let dynamic = name.iter().filter(|&&byte| byte == b'*').count();
-    parameters.extend((1..=dynamic).map(|i| CallableParameter::required(&format!("arg{i}"))));
-    parameters.extend(input.map(CallableParameter::required));
-    parameters.extend_from_slice(declared);
-    let callable = PhpCallable::closure(parameters);
-    runtime.attach(&callable);
-    callable
 }
 
 /// A declared parameter as `CallArgs::bind()` takes it: the default as a value, none for a required or variadic

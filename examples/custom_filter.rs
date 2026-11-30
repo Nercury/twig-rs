@@ -31,8 +31,8 @@ fn main() -> twig::Result<()> {
         TwigFilter::from_fn(
             "truncate",
             [
-                CallableParameter::optional("length", 30.into()),
-                CallableParameter::optional("ellipsis", "...".into()),
+                CallableParameter::optional("length", 30),
+                CallableParameter::optional("ellipsis", "..."),
             ],
             |call, args| {
                 let [text, length, ellipsis] = args else {

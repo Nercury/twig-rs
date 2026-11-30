@@ -256,7 +256,7 @@ impl Extension for TwigTestExtension {
 
     fn filters(&self) -> Vec<TwigFilter> {
         let d = FilterOptions::default;
-        let sep = || P::optional("sep", "<br />".into());
+        let sep = || P::optional("sep", "<br />");
         // `[$this, 'magicCall']`, `\Closure::fromCallable([$this, 'magicCall'])` and `'...::magicStaticCall'` go
         // through __call / __callStatic: the trampoline closures reflect no parameter
         let magic_call = || method("magicCall", Vec::new(), magic("magic_"));

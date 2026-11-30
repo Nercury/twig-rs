@@ -20,6 +20,7 @@ pub mod callable;
 mod core;
 mod optional;
 pub mod runtime;
+pub mod typed;
 
 pub use self::core::{CoreExtension, EscaperExtension};
 pub use crate::ast::ConstantValue;
@@ -35,6 +36,7 @@ pub use callable::{
 pub use optional::{DebugExtension, SandboxBridgeExtension, StringLoaderExtension};
 pub use runtime::misc::settings::CoreSettings;
 pub use runtime::{Call, CallResult, CallableRuntime};
+pub use typed::{TypedArg, TypedFn, TypedReturn};
 
 use std::any::Any;
 use std::fmt;

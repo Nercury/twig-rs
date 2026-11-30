@@ -372,8 +372,8 @@ fn parameters_bind_like_php_closure_parameters() {
         TwigFilter::from_fn(
             "repeat",
             [
-                CallableParameter::optional("times", 2.into()),
-                CallableParameter::optional("sep", "".into()),
+                CallableParameter::optional("times", 2),
+                CallableParameter::optional("sep", ""),
             ],
             |call, args| {
                 let [value, times, sep] = args else {
@@ -417,8 +417,8 @@ fn function_from_fn_with_defaults_and_unpacking() {
         TwigFunction::from_fn(
             "greet",
             [
-                CallableParameter::optional("name", "nobody".into()),
-                CallableParameter::optional("greeting", "Hello".into()),
+                CallableParameter::optional("name", "nobody"),
+                CallableParameter::optional("greeting", "Hello"),
             ],
             |call, args| {
                 let name = string(call, &args[0])?;
@@ -506,7 +506,7 @@ fn dynamic_filters_see_the_matched_parts() {
     env.add_filter(
         TwigFilter::from_fn(
             "*_suffix",
-            [CallableParameter::optional("end", "".into())],
+            [CallableParameter::optional("end", "")],
             |call, args| {
                 let suffix = String::from_utf8_lossy(&call.dynamic_arguments()[0]).into_owned();
                 let value = string(call, &args[0])?;
@@ -528,7 +528,7 @@ fn injected_values_come_from_the_call() {
     let env = env("{{ 'v'|combo }}|{{ 'v'|combo(arg: 'a') }}|{{ 'v'|combo('b') }}");
     let mut combo = TwigFilter::from_fn(
         "combo",
-        [CallableParameter::optional("arg", "d".into())],
+        [CallableParameter::optional("arg", "d")],
         |call, args| {
             assert_eq!(call.env().charset(), "UTF-8");
             let user = call.context().get_str(b"user").cloned().unwrap_or_default();

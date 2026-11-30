@@ -1183,8 +1183,9 @@ pub use twig_value::{Array, PhpString, Value};
 /// ```
 /// use twig::prelude::*;
 ///
-/// let env = Environment::new(ArrayLoader::new([("index", "Hello {{ name }}")]));
-/// assert_eq!(env.render("index", context! { name => "twig" })?, "Hello twig");
+/// let env = Environment::new(ArrayLoader::new([("index", "{{ name|shout }}")]));
+/// env.add_filter(TwigFilter::typed("shout", |s: String| s.to_uppercase() + "!"))?;
+/// assert_eq!(env.render("index", context! { name => "twig" })?, "TWIG!");
 /// # Ok::<(), twig::Error>(())
 /// ```
 pub mod prelude {

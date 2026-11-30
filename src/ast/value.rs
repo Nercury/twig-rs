@@ -99,6 +99,24 @@ impl From<bool> for ConstantValue {
     }
 }
 
+impl From<i32> for ConstantValue {
+    fn from(value: i32) -> Self {
+        ConstantValue::Int(i64::from(value))
+    }
+}
+
+impl From<f64> for ConstantValue {
+    fn from(value: f64) -> Self {
+        ConstantValue::Float(value)
+    }
+}
+
+impl From<String> for ConstantValue {
+    fn from(value: String) -> Self {
+        ConstantValue::String(value.into_bytes())
+    }
+}
+
 /// The name of a `Twig\Node\Expression\TempNameExpression` (`LocalVariable`, `MacroVariable`): `null` (a variable
 /// name generated at compile time), an int, or a string.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

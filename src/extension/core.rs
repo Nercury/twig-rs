@@ -223,7 +223,7 @@ impl Extension for CoreExtension {
                     vec![
                         P::required("value"),
                         P::optional("precision", V::Int(0)),
-                        P::optional("method", "common".into()),
+                        P::optional("method", "common"),
                     ],
                 ),
                 d(),
@@ -300,7 +300,7 @@ impl Extension for CoreExtension {
                     vec![
                         P::required("string"),
                         P::optional("characterMask", null()),
-                        P::optional("side", "both".into()),
+                        P::optional("side", "both"),
                     ],
                 ),
                 d(),
@@ -331,7 +331,7 @@ impl Extension for CoreExtension {
                     "join",
                     vec![
                         P::required("value"),
-                        P::optional("glue", "".into()),
+                        P::optional("glue", ""),
                         P::optional("and", null()),
                     ],
                 ),
@@ -500,7 +500,7 @@ impl Extension for CoreExtension {
                 "default",
                 core_method(
                     "default",
-                    vec![P::required("value"), P::optional("default", "".into())],
+                    vec![P::required("value"), P::optional("default", "")],
                 ),
                 FilterOptions {
                     node_class: FilterNodeClass::Default,
@@ -1019,7 +1019,7 @@ impl Extension for EscaperExtension {
                 "escape",
                 vec![
                     P::required("string"),
-                    P::optional("strategy", "html".into()),
+                    P::optional("strategy", "html"),
                     P::optional("charset", null()),
                     P::optional("autoescape", V::Bool(false)),
                 ],
