@@ -116,6 +116,35 @@ struct Inner {
     state: Mutex<State>,
 }
 
+impl Drop for Inner {
+    /// Frees nested chains in a loop: a chain holds the last handle of a chain nested in it, which holds the next,
+    /// as deep as the host nests them (a derived drop would recurse once per chain and overflow the stack).
+    fn drop(&mut self) {
+        let mut pending = Vec::new();
+        self.take_chains(&mut pending);
+        while let Some(inner) = pending.pop() {
+            // the chain drops at the end of this block, without the chains nested in it
+            if let Some(mut inner) = Arc::into_inner(inner) {
+                inner.take_chains(&mut pending);
+            }
+        }
+    }
+}
+
+impl Inner {
+    /// Moves the nested chains of the chain's templates and of its lineage to `pending`.
+    fn take_chains(&mut self, pending: &mut Vec<Arc<Inner>>) {
+        let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        for members in [&mut self.templates, &mut state.lineage] {
+            for member in std::mem::take(members) {
+                if let Member::Chain(chain) = member {
+                    pending.push(chain.inner);
+                }
+            }
+        }
+    }
+}
+
 /// The blocks of several templates and of their whole lineages (their parents, their traits) composed into one set,
 /// without composing their bodies or their macros: what a form theme needs, for instance. Twig: `Twig\BlockChain`
 /// (TWIG/src/BlockChain.php, Twig 3.31).

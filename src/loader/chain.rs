@@ -101,10 +101,11 @@ impl ChainLoader {
         let mut exceptions = Vec::new();
         // The list is copied so that no lock is held while the loaders run (they may use this chain again).
         for loader in self.get_loaders() {
-            if !loader.exists(name) {
+            // chains nest as deep as the host nests them: each level asks the next with stack growth
+            if !crate::stack::ensure_sufficient_stack(|| loader.exists(name)) {
                 continue;
             }
-            match call(&*loader) {
+            match crate::stack::ensure_sufficient_stack(|| call(&*loader)) {
                 Ok(value) => return Ok(value),
                 Err(error) if error.kind() == ErrorKind::Loader => {
                     exceptions.push(describe(&*loader, &error));
@@ -120,6 +121,16 @@ impl ChainLoader {
         Err(Error::loader(format!(
             "Template \"{name}\" is not defined{details}."
         )))
+    }
+}
+
+impl Drop for ChainLoader {
+    /// Drops the loaders with stack growth: a chain may hold the last handle of a chain, which holds the next, as
+    /// deep as the host nests them.
+    fn drop(&mut self) {
+        let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        let loaders = std::mem::take(&mut state.loaders);
+        crate::stack::ensure_sufficient_stack(|| drop(loaders));
     }
 }
 
@@ -174,7 +185,9 @@ impl Loader for ChainLoader {
             }
             (state.loaders.clone(), state.generation)
         };
-        let exists = loaders.iter().any(|loader| loader.exists(name));
+        let exists = loaders
+            .iter()
+            .any(|loader| crate::stack::ensure_sufficient_stack(|| loader.exists(name)));
         let mut state = self.write();
         if state.generation == generation {
             state.has_source_cache.insert(name.to_owned(), exists);

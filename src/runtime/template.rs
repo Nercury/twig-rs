@@ -144,6 +144,31 @@ impl std::fmt::Debug for Template {
     }
 }
 
+impl Drop for Template {
+    /// Frees the chain of resolved parents in a loop: the last handle of a template holds the last handle of its
+    /// parent, and so on up a chain of `{% extends %}` as long as the host makes it (a derived drop would recurse
+    /// once per template and overflow the stack).
+    fn drop(&mut self) {
+        let mut next = take_parent(&mut self.parent);
+        while let Some(parent) = next {
+            next = match Arc::into_inner(parent) {
+                // the parent drops at the end of this arm, its own parent taken out
+                Some(mut template) => take_parent(&mut template.parent),
+                None => None,
+            };
+        }
+    }
+}
+
+/// Takes a resolved parent out of `$this->parent`.
+fn take_parent(slot: &mut Mutex<ParentSlot>) -> Option<Arc<Template>> {
+    let slot = slot.get_mut().unwrap_or_else(|e| e.into_inner());
+    match std::mem::replace(slot, ParentSlot::None) {
+        ParentSlot::Some(parent) => Some(parent),
+        _ => None,
+    }
+}
+
 impl Template {
     /// Twig: the compiled constructor once the traits are resolved: `$this->parent = false` without a parent,
     /// `$this->traits`, `$this->blocks = array_merge($this->traits, [own blocks])`.
