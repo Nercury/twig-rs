@@ -126,7 +126,7 @@
 //! int, float, byte string, array, object). Rust data converts with `From`:
 //!
 //! - scalars and strings: `bool`, the integer types, `f32` and `f64`, `char`, `&str`, `String`, `Cow<str>`; byte
-//!   strings: `&[u8]`, `Vec<u8>`, [`PhpString`](value::PhpString); `Option<T>`, where `None` is `null`;
+//!   strings: `&[u8]`, `Vec<u8>`, [`PhpString`]; `Option<T>`, where `None` is `null`;
 //! - lists: `Vec<T>`, `&[T]`, `[T; N]`;
 //! - arrays with keys: `HashMap`, `BTreeMap`, `IndexMap` and `[(K, V); N]`, with PHP's key normalisation (`"1"`
 //!   becomes the integer key `1`).
@@ -195,8 +195,8 @@
 //!
 //! Arrays carry plain data. When templates should call methods (`article.excerpt(20)`, `user.isAdmin`), print a value
 //! of a type (`{{ money }}`) or loop over a collection type, give them a PHP object: implement
-//! [`Object`](value::object::Object) for a Rust type, or assemble an object with
-//! [`ObjectBuilder`](value::object::ObjectBuilder). Templates reach objects exactly like Twig reaches PHP objects
+//! [`Object`] for a Rust type, or assemble an object with
+//! [`ObjectBuilder`]. Templates reach objects exactly like Twig reaches PHP objects
 //! (`CoreExtension::getAttribute()`); `article.title` is the first of:
 //!
 //! 1. the offset `title` of an `ArrayAccess` object, when `offsetExists()` says it exists (`article['title']` stops
@@ -211,7 +211,7 @@
 //!
 //! ## Implementing `Object`
 //!
-//! [`Object`](value::object::Object) is PHP's object handler table; every handler defaults to PHP's standard
+//! [`Object`] is PHP's object handler table; every handler defaults to PHP's standard
 //! behaviour. A Rust type provides its class (`class()`: the name and the declared properties and methods, built once
 //! with [`ClassBuilder`](value::object::ClassBuilder) and shared by all objects of the class, as comparisons and
 //! Twig's per-class caches expect) and its method bodies (`call()`, by lowercase method name); a
@@ -333,7 +333,7 @@
 //!
 //! ## `ObjectBuilder`
 //!
-//! [`ObjectBuilder`](value::object::ObjectBuilder) declares such a class without a Rust type: public properties with
+//! [`ObjectBuilder`] declares such a class without a Rust type: public properties with
 //! their values, and methods made of closures, which get the object (`$this`), the arguments bound to the declared
 //! parameters and the diagnostics sink. The same article, with the same template and output:
 //!
@@ -547,7 +547,7 @@
 //!
 //! ## Extensions
 //!
-//! An [`Extension`](extension::Extension) packages filters, functions, tests, tags, node visitors, operators and
+//! An [`Extension`] packages filters, functions, tests, tags, node visitors, operators and
 //! globals, registered at once with [`Environment::add_extension`] (which takes the extension, or an `Arc` of it to
 //! keep a handle). Every method but `as_any` has a default, so an extension implements only what it contributes:
 //!
@@ -893,11 +893,11 @@
 //!
 //! # Loaders
 //!
-//! A [loader] turns template names into sources. [`ArrayLoader`](loader::ArrayLoader) holds templates in
-//! memory; [`FilesystemLoader`](loader::FilesystemLoader) reads them from directories, with namespaces
+//! A [loader] turns template names into sources. [`ArrayLoader`] holds templates in
+//! memory; [`FilesystemLoader`] reads them from directories, with namespaces
 //! (`@admin/index.html.twig`) and Twig's name normalisation and checks (no name gets out of its directories; see
-//! `examples/filesystem.rs`); [`ChainLoader`](loader::ChainLoader) asks several loaders in turn. Other sources
-//! implement [`Loader`](loader::Loader). The environment keeps a compiled template under the loader's cache key, so
+//! `examples/filesystem.rs`); [`ChainLoader`] asks several loaders in turn. Other sources
+//! implement [`Loader`]. The environment keeps a compiled template under the loader's cache key, so
 //! a key that changes with the source makes it compile the new source.
 //!
 //! ```
@@ -948,7 +948,7 @@
 //! # Sandbox
 //!
 //! Templates written by untrusted authors are rendered through a [`Sandbox`](runtime::Sandbox) (Twig 3.29's
-//! `Twig\Sandbox\Sandbox`): an environment dedicated to them and a strict [`SecurityPolicy`](runtime::SecurityPolicy)
+//! `Twig\Sandbox\Sandbox`): an environment dedicated to them and a strict [`SecurityPolicy`]
 //! that allow-lists the tags, filters, functions, tests, methods and properties they may use. Anything else fails
 //! with a sandbox error of its own kind ([`ErrorKind::SecurityNotAllowedFilter`], ...), whose names
 //! [`SecurityError::of`](runtime::SecurityError::of) gives back.
