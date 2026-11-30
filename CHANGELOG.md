@@ -78,6 +78,9 @@ bug.
   `Array::get_prepared_hinted()` and `insert_prepared_hinted()`, lookups that try a remembered position first, and
   `PreparedKey::hash()`. Array tables are `triomphe::Arc`s (a new dependency of twig-value), whose uniqueness check
   before a write is a load.
+- twig-value: `Array` implements `Extend<(K, V)>` and `FromIterator<(K, V)>` for any `K: Into<ArrayKey>` and
+  `V: Into<Value>` (`FromIterator` took `Value`s only), each pair written as `insert()` writes it: `page.extend(request)`
+  merges two contexts with PHP's key normalisation, the last write winning.
 - twig-timelib: `TzInfo::posix_cache`, the DST transitions of a zone's POSIX rules computed once per year (a public
   field, so code building a `TzInfo` with a struct literal adds `posix_cache: Default::default()`).
 - Stack safety: no template, template data or host data overflows the native stack, in debug and release builds, on

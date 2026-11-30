@@ -1147,14 +1147,51 @@ impl FromIterator<Value> for Array {
     }
 }
 
-impl<K: Into<ArrayKey>> FromIterator<(K, Value)> for Array {
-    /// Builds an array with update semantics (later duplicates overwrite in place).
-    fn from_iter<I: IntoIterator<Item = (K, Value)>>(iter: I) -> Array {
+impl<K: Into<ArrayKey>, V: Into<Value>> FromIterator<(K, V)> for Array {
+    /// Builds an array with update semantics (later duplicates overwrite in place), each pair written as
+    /// [`insert`](Array::insert) writes it: `"1"` becomes the integer key `1`.
+    ///
+    /// ```
+    /// use twig_value::{Array, ArrayKey, Value};
+    ///
+    /// let array: Array = [("1", "one"), ("b", "bee"), ("1", "uno")].into_iter().collect();
+    /// assert_eq!(array.len(), 2);
+    /// assert_eq!(array.get(&ArrayKey::Int(1)), Some(&Value::from("uno")));
+    /// ```
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Array {
         let mut a = Array::new();
-        for (k, v) in iter {
-            a.insert(k, v);
-        }
+        a.extend(iter);
         a
+    }
+}
+
+impl<K: Into<ArrayKey>, V: Into<Value>> Extend<(K, V)> for Array {
+    /// Writes each pair as [`insert`](Array::insert) does (`$array[$key] = $value`): PHP's key normalisation
+    /// (`"1"` becomes the integer key `1`), an existing key keeps its position and takes the new value, a new key is
+    /// appended. Merging one context into another is `context.extend(other)`, the order of PHP's
+    /// `array_merge($context, $other)` for string keys (the last write wins); unlike `array_merge`, integer keys are
+    /// kept, not renumbered.
+    ///
+    /// ```
+    /// use twig_value::{Array, ArrayKey, Value};
+    ///
+    /// let mut context = Array::new();
+    /// context.insert("title", "Home");
+    /// context.insert("user", "guest");
+    /// let mut request = Array::new();
+    /// request.insert("user", "fabien");
+    /// request.insert("path", "/");
+    ///
+    /// context.extend(request);
+    /// context.extend([("7", Value::from(true))]);
+    /// let keys: Vec<_> = context.keys().cloned().collect();
+    /// assert_eq!(keys, [ArrayKey::from("title"), "user".into(), "path".into(), ArrayKey::Int(7)]);
+    /// assert_eq!(context.get(&ArrayKey::from("user")), Some(&Value::from("fabien")));
+    /// ```
+    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+        for (k, v) in iter {
+            self.insert(k, v);
+        }
     }
 }
 

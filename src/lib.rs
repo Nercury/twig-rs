@@ -159,6 +159,21 @@
 //! # Ok::<(), twig::Error>(())
 //! ```
 //!
+//! An [`Array`] implements `FromIterator` and `Extend` for `(key, value)` pairs, each pair
+//! written as `$array[$key] = $value` (PHP's key normalisation, the last write wins), so data of the request
+//! merges into the data of a page without a loop:
+//!
+//! ```
+//! use twig::{Environment, context, loader::ArrayLoader};
+//!
+//! let env = Environment::new(ArrayLoader::new([("page", "{{ title }} for {{ user }} at {{ path }}")]));
+//! let request = context! { user => "fabien", path => "/news" };
+//! let mut page = context! { title => "News", user => "guest" };
+//! page.extend(request);
+//! assert_eq!(env.render("page", page)?, "News for fabien at /news");
+//! # Ok::<(), twig::Error>(())
+//! ```
+//!
 //! With the `serde` feature (on by default), `twig::to_context` makes a context of anything that implements serde's `Serialize` and
 //! serializes to a struct or a map (its fields become the variables), and `twig::to_value` makes a single value:
 //! structs and maps become arrays, sequences lists, `None` and unit `null`, and enums follow serde_json's external
