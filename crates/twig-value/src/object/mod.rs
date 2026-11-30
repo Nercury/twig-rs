@@ -53,6 +53,7 @@ pub use props::{PropertyEntry, PropertyStore, mangle_property_name, unmangle_pro
 pub use std_class::StdClass;
 
 use std::any::Any;
+use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -795,9 +796,49 @@ pub fn std_has_dimension(
     Ok(result)
 }
 
+/// How many calls of `__toString()` PHP nests before its stack limit stops the next one (`zend.max_allowed_stack_size`,
+/// at the top level of a template on the oracle): a `__toString()` returning another `Stringable` object converts
+/// it inside its own frame (the coercive `string` return type), so a chain of such objects nests the calls. The next
+/// call throws `Error: Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size -
+/// zend.reserved_stack_size) reached. Infinite recursion?`, which each `__toString()` below it turns into a
+/// `TypeError` (`X::__toString(): Return value must be of type string, Y returned`, the previous exception chained).
+pub const MAX_TO_STRING_DEPTH: usize = 9_452;
+
+thread_local! {
+    /// The calls of `__toString()` running on this thread ([`std_cast`]).
+    static TO_STRING_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A running call of `__toString()`, counted in [`TO_STRING_DEPTH`] until it drops.
+struct ToStringCall;
+
+impl ToStringCall {
+    /// Counts a call, or throws PHP's stack limit error past [`MAX_TO_STRING_DEPTH`] calls.
+    fn enter() -> PhpResult<ToStringCall> {
+        let depth = TO_STRING_DEPTH.get();
+        if depth >= MAX_TO_STRING_DEPTH {
+            return Err(PhpError::error(
+                "Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?",
+            ));
+        }
+        TO_STRING_DEPTH.set(depth + 1);
+        Ok(ToStringCall)
+    }
+}
+
+impl Drop for ToStringCall {
+    fn drop(&mut self) {
+        TO_STRING_DEPTH.set(TO_STRING_DEPTH.get() - 1);
+    }
+}
+
 /// Port of `zend_std_cast_object_tostring()` (PHPSRC/Zend/zend_object_handlers.c), including the
 /// coercive-mode `string` return type of `__toString()` (`return 5;` gives `"5"`; non-coercible
-/// values throw `X::__toString(): Return value must be of type string, Y returned`).
+/// values throw `X::__toString(): Return value must be of type string, Y returned`, and so does a returned
+/// `Stringable` whose own conversion throws, with that exception as the previous one).
+///
+/// Calls nest (a `__toString()` returning a `Stringable`, or one converting another object) with stack growth, up
+/// to PHP's depth ([`MAX_TO_STRING_DEPTH`]).
 pub fn std_cast(
     this: &ObjectRef,
     target: CastTarget,
@@ -810,22 +851,33 @@ pub fn std_cast(
             };
             // zend_verify_return_error() names the declaring class (`ZEND_FN_SCOPE_NAME`).
             let scope = method.declaring_class.clone();
-            let ret = this.invoke_method("__tostring", CallArgs::new(), diag)?;
-            match ret {
-                Value::String(_) => Ok(Some(ret)),
-                Value::Bool(_) | Value::Int(_) | Value::Float(_) => {
-                    Ok(Some(Value::String(crate::convert::to_string(&ret, diag)?)))
-                }
-                Value::Object(ref o) if o.class().method("__tostring").is_some() => {
-                    Ok(Some(Value::String(o.to_php_string(diag)?)))
-                }
-                other => Err(PhpError::type_error(PhpString::concat(&[
+            let return_error = |ret: &Value| {
+                PhpError::type_error(PhpString::concat(&[
                     scope.split('\0').next().unwrap_or_default().as_bytes(),
                     b"::__toString(): Return value must be of type string, ",
-                    crate::types::zend_zval_value_name(&other).as_bytes(),
+                    crate::types::zend_zval_value_name(ret).as_bytes(),
                     b" returned",
-                ]))),
-            }
+                ]))
+            };
+            let _call = ToStringCall::enter()?;
+            crate::stack::ensure_sufficient_stack(|| {
+                let ret = this.invoke_method("__tostring", CallArgs::new(), diag)?;
+                match ret {
+                    Value::String(_) => Ok(Some(ret)),
+                    Value::Bool(_) | Value::Int(_) | Value::Float(_) => {
+                        Ok(Some(Value::String(crate::convert::to_string(&ret, diag)?)))
+                    }
+                    // the return type converts the object inside this call: an exception of that conversion fails
+                    // the return type
+                    Value::Object(ref o) if o.class().method("__tostring").is_some() => {
+                        match o.to_php_string(diag) {
+                            Ok(string) => Ok(Some(Value::String(string))),
+                            Err(error) => Err(return_error(&ret).with_previous(error)),
+                        }
+                    }
+                    other => Err(return_error(&other)),
+                }
+            })
         }
         CastTarget::Bool => Ok(Some(Value::Bool(true))),
         _ => Ok(None),
@@ -877,6 +929,82 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    /// `n` objects of class `Wrap` whose `__toString()` returns the next one, around `leaf`.
+    fn to_string_chain(n: usize, leaf: Value) -> Value {
+        let mut value = leaf;
+        for _ in 0..n {
+            value = ObjectBuilder::new("Wrap")
+                .property("inner", value)
+                .stringable(|this, diag| this.read_property(b"inner", FetchMode::Read, diag))
+                .build()
+                .into();
+        }
+        value
+    }
+
+    fn to_string(value: &Value) -> PhpResult<PhpString> {
+        crate::convert::to_string(value, &mut crate::Ignore)
+    }
+
+    #[test]
+    fn to_string_calls_nest_up_to_where_php_stops() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let chain = to_string_chain(MAX_TO_STRING_DEPTH, Value::from("leaf"));
+                assert_eq!(to_string(&chain).unwrap(), "leaf");
+                // the next call is stopped, and every call below it fails its return type
+                let chain = to_string_chain(MAX_TO_STRING_DEPTH + 1, Value::from("leaf"));
+                let error = to_string(&chain).unwrap_err();
+                let mut depth = 0;
+                let mut inner = &error;
+                while let Some(previous) = inner.previous() {
+                    assert_eq!(*inner.class(), ThrowableClass::TypeError);
+                    assert_eq!(
+                        inner.message_lossy(),
+                        "Wrap::__toString(): Return value must be of type string, Wrap returned"
+                    );
+                    depth += 1;
+                    inner = previous;
+                }
+                assert_eq!(depth, MAX_TO_STRING_DEPTH);
+                assert_eq!(
+                    inner.message_lossy(),
+                    "Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?"
+                );
+                // the calls were counted down again
+                assert_eq!(to_string(&to_string_chain(3, Value::from("x"))).unwrap(), "x");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn an_exception_converting_the_returned_object_fails_the_return_type() {
+        // PHP: TypeError "Outer::__toString(): Return value must be of type string, Inner returned", whose previous
+        // exception is the RuntimeException of Inner::__toString() (oracle)
+        let inner: Value = ObjectBuilder::new("Inner")
+            .stringable(|_, _| -> PhpResult<Value> {
+                Err(PhpError::new(ThrowableClass::RuntimeException, "boom"))
+            })
+            .build()
+            .into();
+        let outer: Value = ObjectBuilder::new("Outer")
+            .stringable(move |_, _| Ok(inner.clone()))
+            .build()
+            .into();
+        let error = to_string(&outer).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "TypeError: Outer::__toString(): Return value must be of type string, Inner returned"
+        );
+        assert_eq!(
+            error.previous().map(ToString::to_string).as_deref(),
+            Some("RuntimeException: boom")
+        );
     }
 
     /// A class with `run($x)` (public), `hidden()` (private) and, when `call` is set, `__call()`.
