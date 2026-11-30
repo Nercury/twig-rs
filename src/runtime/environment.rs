@@ -231,10 +231,13 @@ struct Inner {
     runtime_initialized: AtomicBool,
     runtimes_installed: OnceLock<()>,
     globals: Mutex<Globals>,
-    /// The compiled files (template class families) by class key.
-    programs: RwLock<KeyMap<Arc<Program>>>,
-    /// The template instances by class key (`___N` appended for embedded templates).
-    templates: RwLock<KeyMap<Arc<Template>>>,
+    /// The class keys met so far, each with the id that stands for it in `programs` and `templates`.
+    classes: RwLock<KeyMap<ClassId>>,
+    /// The compiled files (template class families) by class.
+    programs: RwLock<HashMap<ClassId, Arc<Program>>>,
+    /// The template instances by class and embedded-template index (Twig's class names, with `___N` for embedded
+    /// templates).
+    templates: RwLock<HashMap<InstanceKey, Arc<Template>>>,
     notices: Mutex<Vec<Notice>>,
     /// The runtimes registered with `add_runtime()` or created by the runtime loaders (`$this->runtimes`).
     runtimes: RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>>,
@@ -252,8 +255,18 @@ struct Inner {
 }
 
 /// A map by class key. A class key holds the loader's cache key, which for an `ArrayLoader` is the whole template code
-/// (`$name.':'.$template`), and every `load()` looks one up: the keys are hashed with foldhash rather than SipHash.
+/// (`$name.':'.$template`), and every `load()` by name looks one up: the keys are hashed with foldhash rather than
+/// SipHash.
 type KeyMap<V> = HashMap<Vec<u8>, V, foldhash::fast::RandomState>;
+
+/// A template class family (Twig's class name without `___N`), standing for its class key: a template loading its
+/// own embedded templates (`{% embed %}`) or itself as a trait finds them by it, without the key, which holds the
+/// whole template code for an `ArrayLoader` (Twig's `Template::load()` derives the class from `static::class`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ClassId(u64);
+
+/// A template class: its family and, for an embedded template, its index (`___N`).
+type InstanceKey = (ClassId, Option<i64>);
 
 fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     lock.read().unwrap_or_else(|e| e.into_inner())
@@ -386,18 +399,6 @@ impl crate::source::PathResolver for TemplatePath {
             .get_source_context(&self.name)
             .map(|source| source.path().to_owned())
             .unwrap_or_default()
-    }
-}
-
-/// The cache key of a template instance: the class key, plus `___N` for an embedded template.
-fn instance_key(key: &[u8], index: Option<i64>) -> std::borrow::Cow<'_, [u8]> {
-    match index {
-        None => std::borrow::Cow::Borrowed(key),
-        Some(index) => {
-            let mut instance = key.to_vec();
-            instance.extend_from_slice(format!("___{index}").as_bytes());
-            std::borrow::Cow::Owned(instance)
-        }
     }
 }
 
@@ -565,8 +566,9 @@ impl Environment {
                 runtime_initialized: AtomicBool::new(false),
                 runtimes_installed: OnceLock::new(),
                 globals: Mutex::new(Globals::default()),
-                programs: RwLock::new(KeyMap::default()),
-                templates: RwLock::new(KeyMap::default()),
+                classes: RwLock::new(KeyMap::default()),
+                programs: RwLock::new(HashMap::new()),
+                templates: RwLock::new(HashMap::new()),
                 notices: Mutex::new(Vec::new()),
                 runtimes: RwLock::new(HashMap::new()),
                 runtime_loaders: RwLock::new(Vec::new()),
@@ -1030,6 +1032,16 @@ impl Environment {
     ///
     /// The error of a default strategy callback, then (with the `SandboxExtension`) the `InvalidArgumentException`
     /// of an invalid optimizer mode.
+    /// The id of the class of `key` (a class key): the one it was given when it was first met.
+    fn class_id(&self, key: Vec<u8>) -> ClassId {
+        if let Some(&id) = read(&self.inner.classes).get(&key) {
+            return id;
+        }
+        let mut classes = write(&self.inner.classes);
+        let next = ClassId(classes.len() as u64);
+        *classes.entry(key).or_insert(next)
+    }
+
     fn class_key(&self, cache_key: Vec<u8>, name: &str) -> Result<Vec<u8>> {
         let mut key = cache_key;
         {
@@ -1135,7 +1147,7 @@ impl Environment {
     ) -> Result<Arc<Template>> {
         let loader = self.loader();
         let cache_key = loader.get_cache_key(name)?;
-        let key = self.class_key(cache_key, name)?;
+        let key = self.class_id(self.class_key(cache_key, name)?);
         self.load_class(key, name, index, |env| {
             let source = loader.get_source_context(name)?;
             env.compile_loaded(&source, &loader)
@@ -1146,19 +1158,19 @@ impl Environment {
     /// $index)`, the class family of `this` (the loader is not asked).
     pub(crate) fn load_family(&self, this: &Template, index: Option<i64>) -> Result<Arc<Template>> {
         let family = Arc::clone(this.family());
-        self.load_class(this.key().to_vec(), this.name(), index, move |_| Ok(family))
+        self.load_class(this.key(), this.name(), index, move |_| Ok(family))
     }
 
     /// Twig: `Environment::loadTemplate($cls, $name, $index)`: the cached instance, else an instance of the class
     /// (`___N`: the embedded template `index` of the file), compiling the file when it is not compiled yet.
     fn load_class(
         &self,
-        key: Vec<u8>,
+        key: ClassId,
         name: &str,
         index: Option<i64>,
         compile: impl FnOnce(&Environment) -> Result<Arc<Program>>,
     ) -> Result<Arc<Template>> {
-        if let Some(template) = read(&self.inner.templates).get(&*instance_key(&key, index)) {
+        if let Some(template) = read(&self.inner.templates).get(&(key, index)) {
             let template = Arc::clone(template);
             self.init_runtime();
             return Ok(template);
@@ -1168,11 +1180,7 @@ impl Environment {
             Some(family) => family,
             None => {
                 let family = compile(self)?;
-                Arc::clone(
-                    write(&self.inner.programs)
-                        .entry(key.clone())
-                        .or_insert(family),
-                )
+                Arc::clone(write(&self.inner.programs).entry(key).or_insert(family))
             }
         };
         let program = match index {
@@ -1189,11 +1197,10 @@ impl Environment {
         };
         // `$this->extensionSet->initRuntime(); return $this->loadedTemplates[$cls] = new $cls($this);`
         self.init_runtime();
-        let instance = instance_key(&key, index).into_owned();
         let template = self.construct(program, family, key)?;
         Ok(Arc::clone(
             write(&self.inner.templates)
-                .entry(instance)
+                .entry((key, index))
                 .or_insert(template),
         ))
     }
@@ -1207,7 +1214,7 @@ impl Environment {
         &self,
         program: Arc<Program>,
         family: Arc<Program>,
-        key: Vec<u8>,
+        key: ClassId,
     ) -> Result<Arc<Template>> {
         let _guard = ConstructionGuard::enter(self.max_depth().min(MAX_CONSTRUCTION_DEPTH))?;
         if program.security().is_some() {
@@ -1227,7 +1234,7 @@ impl Environment {
         }
         // traits load templates whose constructors load their traits
         let traits =
-            crate::stack::ensure_sufficient_stack(|| self.resolve_traits(&program, &family, &key))?;
+            crate::stack::ensure_sufficient_stack(|| self.resolve_traits(&program, &family, key))?;
         Ok(Arc::new(Template::new(
             program,
             family,
@@ -1242,7 +1249,7 @@ impl Environment {
         &self,
         program: &Arc<Program>,
         family: &Arc<Program>,
-        key: &[u8],
+        key: ClassId,
     ) -> Result<Traits> {
         let mut traits = Traits {
             blocks: Vec::new(),
@@ -1318,13 +1325,13 @@ impl Environment {
         &self,
         program: &Arc<Program>,
         family: &Arc<Program>,
-        key: &[u8],
+        key: ClassId,
         name: &PhpString,
         line: i64,
     ) -> Result<Arc<Template>> {
         let result = if name.as_bytes() == program.name().as_bytes() {
             let family = Arc::clone(family);
-            self.load_class(key.to_vec(), program.name(), None, move |_| Ok(family))
+            self.load_class(key, program.name(), None, move |_| Ok(family))
         } else {
             self.load_template_index(&name.to_string_lossy(), None)
         };
@@ -1519,7 +1526,7 @@ impl Environment {
         let mut cache_key = name.as_bytes().to_vec();
         cache_key.push(b':');
         cache_key.extend_from_slice(template);
-        let key = self.class_key(cache_key, &name)?;
+        let key = self.class_id(self.class_key(cache_key, &name)?);
         let source = Source::new(template.to_vec(), name.clone());
         let template = self.load_class(key, &name, None, |env| env.compile_source(&source))?;
         Ok(TemplateWrapper::new(self.clone(), template))

@@ -10,7 +10,7 @@ use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg, verify
 use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
 
 use super::composition;
-use super::environment::Environment;
+use super::environment::{ClassId, Environment};
 use super::macros::MacroNamespace;
 use super::named_table::NamedTable;
 use super::typed_property::verify_property_type;
@@ -121,7 +121,7 @@ pub(crate) struct Traits {
 pub struct Template {
     program: Arc<Program>,
     family: Arc<Program>,
-    key: Vec<u8>,
+    key: ClassId,
     env_id: usize,
     macros: Mutex<Array>,
     parent: Mutex<ParentSlot>,
@@ -172,7 +172,7 @@ impl Template {
     pub(crate) fn new(
         program: Arc<Program>,
         family: Arc<Program>,
-        key: Vec<u8>,
+        key: ClassId,
         env_id: usize,
         traits: Traits,
     ) -> Self {
@@ -218,9 +218,9 @@ impl Template {
         &self.family
     }
 
-    /// The cache key of the template's class family (Twig's class name without `___N`).
-    pub(crate) fn key(&self) -> &[u8] {
-        &self.key
+    /// The template's class family (Twig's class name without `___N`).
+    pub(crate) fn key(&self) -> ClassId {
+        self.key
     }
 
     /// Whether `env` loaded the template. Twig: `Template::isOwnedBy()` (`$this->env === $env`).
