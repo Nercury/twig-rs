@@ -235,10 +235,10 @@ struct Inner {
     /// The class keys met so far, each with the id that stands for it in `programs` and `templates`.
     classes: RwLock<KeyMap<ClassId>>,
     /// The compiled files (template class families) by class.
-    programs: RwLock<HashMap<ClassId, Arc<Program>>>,
+    programs: RwLock<IdMap<ClassId, Arc<Program>>>,
     /// The template instances by class and embedded-template index (Twig's class names, with `___N` for embedded
     /// templates).
-    templates: RwLock<HashMap<InstanceKey, Arc<Template>>>,
+    templates: RwLock<IdMap<InstanceKey, Arc<Template>>>,
     notices: Mutex<Vec<Notice>>,
     /// The runtimes registered with `add_runtime()` or created by the runtime loaders (`$this->runtimes`).
     runtimes: RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>>,
@@ -259,6 +259,9 @@ struct Inner {
 /// (`$name.':'.$template`), and every `load()` by name looks one up: the keys are hashed with foldhash rather than
 /// SipHash.
 type KeyMap<V> = HashMap<Vec<u8>, V, foldhash::fast::RandomState>;
+
+/// A map by class id: every `load()` looks one up too, after its class key.
+type IdMap<K, V> = HashMap<K, V, foldhash::fast::RandomState>;
 
 /// A template class family (Twig's class name without `___N`), standing for its class key: a template loading its
 /// own embedded templates (`{% embed %}`) or itself as a trait finds them by it, without the key, which holds the
@@ -594,8 +597,8 @@ impl Environment {
                 runtimes_installed: OnceLock::new(),
                 globals: Mutex::new(Globals::default()),
                 classes: RwLock::new(KeyMap::default()),
-                programs: RwLock::new(HashMap::new()),
-                templates: RwLock::new(HashMap::new()),
+                programs: RwLock::new(IdMap::default()),
+                templates: RwLock::new(IdMap::default()),
                 notices: Mutex::new(Vec::new()),
                 runtimes: RwLock::new(HashMap::new()),
                 runtime_loaders: RwLock::new(Vec::new()),
