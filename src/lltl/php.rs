@@ -26,6 +26,9 @@
 //! The model works on the visited Twig expressions and mirrors the PHP each node class writes (`ArrayExpression`,
 //! `AbstractBinary`, `AbstractUnary`, the test classes, `NameExpression`, ...); it never sees PHP source.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use twig_value::{Array, ArrayKey, Ignore, PhpString, Value, compare, convert, numeric, ops};
 
 use crate::ast::{
@@ -53,7 +56,7 @@ pub(crate) enum OperandKind {
 pub(crate) struct CompileFatal(pub(crate) String);
 
 /// Which of PHP's two constant evaluators runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Mode {
     /// `zend_compile_expr()`: the operand is `IS_CONST`.
     Compile,
@@ -61,11 +64,25 @@ enum Mode {
     Eval,
 }
 
-/// The environment facts the PHP of a template depends on.
-#[derive(Debug, Clone, Copy)]
+/// The environment facts the PHP of a template depends on, and what the model found out about its expressions.
+#[derive(Debug)]
 pub(crate) struct PhpModel {
     /// `strict_variables`: decides whether `x['k']` compiles to the inline fast path or to `getAttribute()`.
-    pub(crate) strict_variables: bool,
+    strict_variables: bool,
+    /// The value each expression folds to, by its address and the evaluator: the code generator asks about the
+    /// operands of every level of a tree, so a fold of a level must not fold the levels below it again. Expressions
+    /// are known by their addresses, as the code generator knows them (it keeps every expression it compiles
+    /// allocated at its address until the end). Strings longer than [`FOLD_CACHE_STRING_MAX`] are not kept: a chain of
+    /// `~` would keep the string of every level.
+    folds: RefCell<HashMap<(usize, Mode), Option<Value>>>,
+}
+
+/// The longest folded string [`PhpModel`] keeps.
+const FOLD_CACHE_STRING_MAX: usize = 256;
+
+/// The key of an expression in [`PhpModel::folds`].
+fn fold_key(expr: &Expr, mode: Mode) -> (usize, Mode) {
+    (std::ptr::from_ref(expr) as usize, mode)
 }
 
 /// The PHP opcode of a binary operator that `zend_binary_op_produces_error()` knows about.
@@ -86,6 +103,14 @@ enum PhpOp {
 }
 
 impl PhpModel {
+    /// The model of the PHP of templates compiled with `strict_variables`.
+    pub(crate) fn new(strict_variables: bool) -> Self {
+        PhpModel {
+            strict_variables,
+            folds: RefCell::new(HashMap::new()),
+        }
+    }
+
     /// `zend_compile_expr()` of the PHP of `expr`: the value when PHP compiles it to a constant operand (`IS_CONST`).
     pub(crate) fn compile_const(&self, expr: &Expr) -> Option<Value> {
         self.fold(expr, Mode::Compile)
@@ -104,6 +129,15 @@ impl PhpModel {
     /// ([`compile_const`](Self::compile_const)).
     pub(crate) fn const_operand(&self, expr: &Expr, folding: bool) -> Option<Value> {
         self.fold(expr, if folding { Mode::Eval } else { Mode::Compile })
+    }
+
+    /// Whether the PHP of `expr` compiles to a constant array operand ([`const_operand`](Self::const_operand)); a
+    /// `.` folds to a string, so the operands of a chain of `~` are not folded to find out.
+    pub(crate) fn const_array_operand(&self, expr: &Expr, folding: bool) -> bool {
+        if matches!(&expr.kind, ExprKind::Binary(binary) if binary.op == BinaryOp::Concat) {
+            return false;
+        }
+        matches!(self.const_operand(expr, folding), Some(Value::Array(_)))
     }
 
     /// The branch `zend_eval_const_expr()` replaces the conditional `expr` by (`ZEND_AST_CONDITIONAL` with a test
@@ -156,8 +190,57 @@ impl PhpModel {
     }
 
     fn fold(&self, expr: &Expr, mode: Mode) -> Option<Value> {
+        let key = fold_key(expr, mode);
+        if let Some(value) = self.folds.borrow().get(&key) {
+            return value.clone();
+        }
         // operands nest as deep as templates write them
-        crate::stack::ensure_sufficient_stack(|| self.fold_in_place(expr, mode))
+        let value = crate::stack::ensure_sufficient_stack(|| self.fold_in_place(expr, mode));
+        if !matches!(&value, Some(Value::String(s)) if s.len() > FOLD_CACHE_STRING_MAX) {
+            self.folds.borrow_mut().insert(key, value.clone());
+        }
+        value
+    }
+
+    /// `.` of the levels of a chain of `~` (`a ~ b ~ c`, whose tree leans left) in one pass up its left spine, into
+    /// one buffer, as PHP's `concat_function()` extends the string of its left operand in place: folding every level
+    /// by itself would copy the string built so far at every level. Each level is what [`fold_binary`] makes of its
+    /// operands: nothing for an array operand, else both operands converted to strings.
+    fn fold_concat(&self, top: &ast::BinaryExpr, mode: Mode) -> Option<Value> {
+        // the levels below the top, top first, down to the first operand that is not a `.` whose fold is unknown
+        let mut levels: Vec<(&Expr, &Expr)> = Vec::new();
+        let mut left = &top.left;
+        while let ExprKind::Binary(binary) = &left.kind
+            && binary.op == BinaryOp::Concat
+            && !self.folds.borrow().contains_key(&fold_key(left, mode))
+        {
+            levels.push((left, &binary.right));
+            left = &binary.left;
+        }
+        let append = |acc: Option<Vec<u8>>, right: &Expr| -> Option<Vec<u8>> {
+            let mut acc = acc?;
+            let right = self.fold(right, mode)?;
+            if is_array(&right) {
+                return None;
+            }
+            let right = convert::to_string(&right, &mut Ignore).ok()?;
+            acc.extend_from_slice(right.as_bytes());
+            Some(acc)
+        };
+        let mut acc = match self.fold(left, mode) {
+            Some(value) if !is_array(&value) => convert::to_string(&value, &mut Ignore)
+                .ok()
+                .map(|s| s.as_bytes().to_vec()),
+            _ => None,
+        };
+        for (level, right) in levels.iter().rev() {
+            acc = append(acc, right);
+            if acc.is_none() {
+                // and so every level above it
+                self.folds.borrow_mut().insert(fold_key(level, mode), None);
+            }
+        }
+        append(acc, &top.right).map(|bytes| Value::String(PhpString::from(bytes)))
     }
 
     fn fold_in_place(&self, expr: &Expr, mode: Mode) -> Option<Value> {
@@ -279,6 +362,9 @@ impl PhpModel {
             // calls, casts of calls, assignments
             _ => return None,
         };
+        if binary.op == B::Concat {
+            return self.fold_concat(binary, mode);
+        }
         let left = self.fold(&binary.left, mode)?;
         let right = self.fold(&binary.right, mode)?;
         match binary.op {

@@ -97,9 +97,7 @@ pub fn compile(
 ) -> Result<Arc<Program>> {
     let mut codegen = Codegen {
         options: options.clone(),
-        php: PhpModel {
-            strict_variables: options.strict_variables,
-        },
+        php: PhpModel::new(options.strict_variables),
         deprecations: Vec::new(),
         file,
         last_line: 0,
@@ -1942,10 +1940,10 @@ impl Codegen {
                     // zend_compile_binary_op() (PHPSRC/Zend/zend_compile.c, ZEND_CONCAT): a constant operand is
                     // converted while compiling, except a constant array, which gets a `ZEND_CAST` of its own (the
                     // left operand's first), run before the concatenation converts the other operand
-                    if let Some(Value::Array(_)) = self.php.const_operand(&binary.left, folding) {
+                    if self.php.const_array_operand(&binary.left, folding) {
                         self.emit(Instr::StringCastBelow);
                     }
-                    if let Some(Value::Array(_)) = self.php.const_operand(&binary.right, folding) {
+                    if self.php.const_array_operand(&binary.right, folding) {
                         self.emit(Instr::StringCast);
                     }
                     self.emit(Instr::Binary(op));
@@ -2933,9 +2931,10 @@ impl Codegen {
             match argument {
                 Bound::Argument(node) => self.bound_argument(node, callable)?,
                 Bound::Default(value) => {
-                    let result = self.bound_argument(&value, callable);
-                    // node identities are addresses: what is compiled stays allocated until the end
-                    self.temporaries.push(Temporary::Exprs(vec![value]));
+                    // node identities are addresses: what is compiled stays allocated where it is until the end
+                    let held = vec![value];
+                    let result = self.bound_argument(&held[0], callable);
+                    self.temporaries.push(Temporary::Exprs(held));
                     result?;
                 }
                 Bound::Variadic(variadic) => {
@@ -2950,8 +2949,9 @@ impl Codegen {
                             self.alias_tree(copy, original);
                         }
                     }
-                    let result = self.bound_argument(&array, callable);
-                    self.temporaries.push(Temporary::Exprs(vec![array]));
+                    let held = vec![array];
+                    let result = self.bound_argument(&held[0], callable);
+                    self.temporaries.push(Temporary::Exprs(held));
                     result?;
                 }
             }
