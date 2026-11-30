@@ -360,6 +360,15 @@ fn long_lineages_drop() {
         drop(chain);
         drop(env);
         drop(last);
+        // renders failing at max_depth resolve 200 parents each; the environment then drops its cache in any order
+        let env = lineage(n);
+        for i in (0..=n).rev().step_by(150) {
+            let result = env.render(format!("t{i}").as_str(), Array::new());
+            if i > 1000 {
+                assert!(result.unwrap_err().to_string().contains(DEPTH_ERROR));
+            }
+        }
+        drop(env);
     });
 }
 
