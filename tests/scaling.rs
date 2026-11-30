@@ -82,7 +82,7 @@ fn siblings_compile_in_linear_time() {
 }
 
 /// Deep trees within the nesting limit: chains of `~` (of constants, which the code generator folds), of `and`, nested
-/// arrays and hashes, nested calls.
+/// arrays and hashes, nested calls (of variadic callables too).
 #[test]
 fn deep_trees_compile_in_linear_time() {
     let n = 9_000;
@@ -111,6 +111,11 @@ fn deep_trees_compile_in_linear_time() {
         ", 'a')".repeat(n)
     );
     assert_eq!(render("nested attribute()", attributes).unwrap(), "");
+    // `dump` is variadic: the array of its arguments holds the nested call
+    let dumps = format!("{{{{ {}1{} }}}}", "dump(".repeat(n), ")".repeat(n));
+    // `string(<length>) "<inner>"\n` around `int(1)\n`
+    let length = (1..n).fold(7, |inner, _| inner + 12 + inner.to_string().len());
+    assert_eq!(render("nested dump()", dumps).unwrap().len(), length);
 }
 
 /// Nested `guard` tags whose callable does not exist discard what they parse, after a large macro and with a macro

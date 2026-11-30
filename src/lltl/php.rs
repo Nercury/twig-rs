@@ -26,6 +26,7 @@
 //! The model works on the visited Twig expressions and mirrors the PHP each node class writes (`ArrayExpression`,
 //! `AbstractBinary`, `AbstractUnary`, the test classes, `NameExpression`, ...); it never sees PHP source.
 
+use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -183,9 +184,12 @@ impl PhpModel {
         }
     }
 
-    /// The `E_COMPILE_ERROR` PHP raises while folding the array literal `array` (a constant array literal that
+    /// The `E_COMPILE_ERROR` PHP raises while folding the array literal of the key/value pairs `array` (a constant array literal that
     /// unpacks a constant that is not an array: `zend_try_ct_eval_array()`).
-    pub(crate) fn array_fatal(&self, array: &ast::ArrayExpr) -> Option<CompileFatal> {
+    pub(crate) fn array_fatal<K: Borrow<Expr>, V: Borrow<Expr>>(
+        &self,
+        array: &[(K, V)],
+    ) -> Option<CompileFatal> {
         self.fold_array(array).err()
     }
 
@@ -259,7 +263,7 @@ impl PhpModel {
                 if array.defined_test {
                     return Some(Value::Bool(true));
                 }
-                self.fold_array(array).ok().flatten()
+                self.fold_array(&array.elements).ok().flatten()
             }
             ExprKind::Unary(unary) => match unary.op {
                 // zend_try_ct_eval_unary_pm(): `op * ±1` unless it produces an error
@@ -439,16 +443,20 @@ impl PhpModel {
     /// `(string)`), and `...value` for spreads. Every key and value must fold (`zend_eval_const_expr()`); then the
     /// array is built, which gives up on a key PHP converts at runtime (a float that is not an integer, `null`) and
     /// fails the compilation for an unpacked constant that is not an array.
-    fn fold_array(&self, array: &ast::ArrayExpr) -> Result<Option<Value>, CompileFatal> {
+    fn fold_array<K: Borrow<Expr>, V: Borrow<Expr>>(
+        &self,
+        array: &[(K, V)],
+    ) -> Result<Option<Value>, CompileFatal> {
         enum Element {
             Spread(Value),
             Keyed(Value, Value),
             Next(Value),
         }
-        let mut elements = Vec::with_capacity(array.elements.len());
+        let mut elements = Vec::with_capacity(array.len());
         let mut constant = true;
         let mut is_sequence = true;
-        for (i, (key, value)) in array.elements.iter().enumerate() {
+        for (i, (key, value)) in array.iter().enumerate() {
+            let (key, value): (&Expr, &Expr) = (key.borrow(), value.borrow());
             let key_value = match &key.kind {
                 ExprKind::LocalVariable(name)
                 | ExprKind::MacroVariable(ast::MacroVariableExpr { name, .. }) => {
@@ -625,14 +633,18 @@ impl PhpModel {
     }
 
     /// The first `E_COMPILE_ERROR` PHP raises while `zend_compile_array()` compiles the outermost array literal
-    /// `array` (one that is not part of the folding of an enclosing literal): `zend_try_ct_eval_array()` first runs
+    /// of the key/value pairs `array` (one that is not part of the folding of an enclosing literal): `zend_try_ct_eval_array()` first runs
     /// `zend_eval_const_expr()` over every element (the value before the key, PHPSRC/Zend/zend_compile.c), which
     /// builds every nested literal that folds, and then builds `array` itself when all its elements folded. Building
     /// a literal that unpacks a constant that is not an array fails the compilation ([`array_fatal`](Self::array_fatal)),
     /// so the nested literals fail first, in that order, before anything of the elements is compiled.
-    pub(crate) fn array_eval_fatal(&self, array: &ast::ArrayExpr) -> Option<CompileFatal> {
+    pub(crate) fn array_eval_fatal<K: Borrow<Expr>, V: Borrow<Expr>>(
+        &self,
+        array: &[(K, V)],
+    ) -> Option<CompileFatal> {
         let mut is_sequence = true;
-        for (i, (key, value)) in array.elements.iter().enumerate() {
+        for (i, (key, value)) in array.iter().enumerate() {
+            let (key, value): (&Expr, &Expr) = (key.borrow(), value.borrow());
             let static_key = match &key.kind {
                 ExprKind::LocalVariable(name)
                 | ExprKind::MacroVariable(ast::MacroVariableExpr { name, .. }) => {
@@ -697,7 +709,7 @@ impl PhpModel {
                     // `true`
                     return None;
                 }
-                self.array_eval_fatal(array)
+                self.array_eval_fatal(&array.elements)
             }
             ExprKind::ConditionalTernary(ternary) => {
                 self.conditional_eval_fatal(&ternary.test, &ternary.left, &ternary.right)
@@ -935,33 +947,38 @@ pub(crate) fn first_line(expr: &Expr) -> FirstLine<'_> {
     crate::stack::ensure_sufficient_stack(|| first_line_in_place(expr))
 }
 
+/// [`first_line`] of an array literal of the key/value pairs `elements` (not in defined-test mode).
+pub(crate) fn array_first_line<K: Borrow<Expr>, V: Borrow<Expr>>(
+    elements: &[(K, V)],
+) -> FirstLine<'_> {
+    let Some((key, value)) = elements.first() else {
+        return FirstLine::Start;
+    };
+    let (key, value): (&Expr, &Expr) = (key.borrow(), value.borrow());
+    match &value.kind {
+        // `...value`: no key is written
+        ExprKind::Unary(unary) if unary.op == UnaryOp::Spread => first_line(&unary.node),
+        _ => match first_line(value) {
+            // a constant or temporary-name key is written as a literal (`ArrayExpression::compile()`)
+            FirstLine::Start
+                if !matches!(
+                    key.kind,
+                    ExprKind::Constant(_) | ExprKind::LocalVariable(_) | ExprKind::MacroVariable(_)
+                ) =>
+            {
+                FirstLine::AfterKey(key)
+            }
+            line => line,
+        },
+    }
+}
+
 fn first_line_in_place(expr: &Expr) -> FirstLine<'_> {
     match &expr.kind {
         // AssignNameExpression::compile() writes `$context["name"]` without a marker
         ExprKind::ContextVariable(_) | ExprKind::ArrowFunction(_) => FirstLine::Marker(expr.line),
-        ExprKind::Array(array) => {
-            let Some((key, value)) = array.elements.first().filter(|_| !array.defined_test) else {
-                return FirstLine::Start;
-            };
-            match &value.kind {
-                // `...value`: no key is written
-                ExprKind::Unary(unary) if unary.op == UnaryOp::Spread => first_line(&unary.node),
-                _ => match first_line(value) {
-                    // a constant or temporary-name key is written as a literal (`ArrayExpression::compile()`)
-                    FirstLine::Start
-                        if !matches!(
-                            key.kind,
-                            ExprKind::Constant(_)
-                                | ExprKind::LocalVariable(_)
-                                | ExprKind::MacroVariable(_)
-                        ) =>
-                    {
-                        FirstLine::AfterKey(key)
-                    }
-                    line => line,
-                },
-            }
-        }
+        ExprKind::Array(array) if array.defined_test => FirstLine::Start,
+        ExprKind::Array(array) => array_first_line(&array.elements),
         ExprKind::Unary(unary) => first_line(&unary.node),
         ExprKind::Binary(binary) => match binary.op {
             // `(left OP right)` and the operators written like it

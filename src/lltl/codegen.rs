@@ -13,6 +13,7 @@
 //!   attribute mutations Twig performs while compiling (the `ignore_strict_check` a `GetAttrExpression` sets on its
 //!   object node, the short-circuit marks of null-safe chains shared by `??`, the single temporary of `apply`).
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -38,7 +39,7 @@ use crate::ast::{
 };
 use crate::deprecation::{Deprecation, DeprecationSink};
 use crate::error::{Error, Result};
-use crate::extension::arguments::{Bound, CallableArgumentsExtractor};
+use crate::extension::arguments::{Bound, CallableArgumentsExtractor, VariadicArguments};
 use crate::extension::{CallableKind, TwigCallable};
 use crate::source::Source;
 
@@ -1560,7 +1561,7 @@ impl Codegen {
             ExprKind::AssignMacroVariable(_) => Err(Error::logic(
                 "A \"Twig\\Node\\Expression\\Variable\\AssignMacroVariable\" only compiles as the target of an import.",
             )),
-            ExprKind::Array(array) => self.array(expr, array),
+            ExprKind::Array(array) => self.array(array),
             ExprKind::ArrowFunction(arrow) => self.arrow(expr, arrow),
             ExprKind::List(_) => Err(Error::logic(
                 "A \"Twig\\Node\\Expression\\ListExpression\" only compiles as arrow function parameters.",
@@ -1789,12 +1790,21 @@ impl Codegen {
     }
 
     /// Twig: `ArrayExpression::compile()` (and `VariadicExpression::compile()`, whose `...` the caller adds).
-    fn array(&mut self, expr: &Expr, array: &ast::ArrayExpr) -> Result<()> {
+    fn array(&mut self, array: &ast::ArrayExpr) -> Result<()> {
         if array.defined_test {
             self.emit_const(Value::Bool(true));
             return Ok(());
         }
-        for (_, value) in &array.elements {
+        self.array_literal(&array.elements)
+    }
+
+    /// [`array`](Self::array) of the key/value pairs `elements`, outside defined-test mode.
+    fn array_literal<K: Borrow<Expr>, V: Borrow<Expr>>(
+        &mut self,
+        elements: &[(K, V)],
+    ) -> Result<()> {
+        for (_, value) in elements {
+            let value: &Expr = value.borrow();
             if matches!(value.kind, ExprKind::Empty) {
                 return Err(Error::syntax(
                     "Empty array elements are only allowed in destructuring assignments.",
@@ -1810,13 +1820,13 @@ impl Codegen {
             // zend_try_ct_eval_array() fails the compilation of a constant literal unpacking a constant that is not an
             // array: the nested literals it builds while folding the elements, then this one
             if self.php_compiles()
-                && let Some(fatal) = self.php.array_eval_fatal(array)
+                && let Some(fatal) = self.php.array_eval_fatal(elements)
             {
                 self.php_fatal(fatal);
             }
-            fold = Some(self.begin_fold(php::first_line(expr)));
+            fold = Some(self.begin_fold(php::array_first_line(elements)));
         }
-        let result = self.array_elements(array);
+        let result = self.array_elements(elements);
         if let Some(fold) = fold {
             self.end_fold(fold);
         }
@@ -1825,10 +1835,14 @@ impl Codegen {
 
     /// The elements of an `ArrayExpression`: `[v0, v1, ...]` while the keys are `0, 1, ...`, then `key => value`
     /// (a dynamic key cast with `(string)`), and `...value` for spreads.
-    fn array_elements(&mut self, array: &ast::ArrayExpr) -> Result<()> {
+    fn array_elements<K: Borrow<Expr>, V: Borrow<Expr>>(
+        &mut self,
+        elements: &[(K, V)],
+    ) -> Result<()> {
         self.emit(Instr::NewArray);
         let mut is_sequence = true;
-        for (i, (key, value)) in array.elements.iter().enumerate() {
+        for (i, (key, value)) in elements.iter().enumerate() {
+            let (key, value): (&Expr, &Expr) = (key.borrow(), value.borrow());
             let key_value: Option<Value> = match &key.kind {
                 ExprKind::LocalVariable(name)
                 | ExprKind::MacroVariable(ast::MacroVariableExpr { name, .. }) => {
@@ -2938,6 +2952,9 @@ impl Codegen {
                     self.temporaries.push(Temporary::Exprs(held));
                     result?;
                 }
+                Bound::Variadic(variadic) if self.fold_marker.is_none() => {
+                    self.variadic_arguments(variadic, callable)?;
+                }
                 Bound::Variadic(variadic) => {
                     // a new array of copies of the argument nodes, aliased to the nodes they copy
                     let mut originals = Vec::new();
@@ -2957,6 +2974,39 @@ impl Codegen {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Compiles the `ArrayExpression` (a `VariadicExpression` for a PHP variadic) the extractor makes of the
+    /// arguments of a variadic callable that no parameter takes, as [`expr`](Self::expr) compiles it outside a folded
+    /// literal, and passes it ([`bound_argument`](Self::bound_argument)). Twig's array holds the argument nodes
+    /// themselves, and so is this one compiled: copies would copy each variadic call nested in them again, at every
+    /// level (`dump(dump(...))`).
+    fn variadic_arguments(
+        &mut self,
+        variadic: VariadicArguments<&Expr>,
+        callable: u32,
+    ) -> Result<()> {
+        let (keys, values, php_variadic) = variadic.into_parts();
+        let elements: Vec<(&Expr, &Expr)> = keys.iter().zip(values).collect();
+        let result = crate::stack::ensure_sufficient_stack(|| {
+            // expr_in_place() of an array literal, outside a folded literal: nothing folds it
+            self.php_marker = self.marker;
+            let saved_own = self.own_fold;
+            self.own_fold = None;
+            let result = self.array_literal(&elements);
+            self.own_fold = saved_own;
+            result
+        });
+        drop(elements);
+        // node identities are addresses: what is compiled stays allocated where it is until the end
+        self.temporaries.push(Temporary::Exprs(keys));
+        result?;
+        self.emit(if php_variadic {
+            Instr::ArgSpread { callable }
+        } else {
+            Instr::Arg
+        });
         Ok(())
     }
 

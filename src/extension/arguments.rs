@@ -57,6 +57,25 @@ impl<N> VariadicArguments<N> {
     }
 }
 
+impl<'e> VariadicArguments<&'e Expr> {
+    /// The parts of the `ArrayExpression` [`into_array`](Self::into_array) makes, without making it: the keys of its
+    /// elements (the automatic ones as `ArrayExpression::addElement()` makes them), the argument nodes, and whether
+    /// it is a `VariadicExpression`.
+    pub(crate) fn into_parts(self) -> (Vec<Expr>, Vec<&'e Expr>, bool) {
+        let mut index = ArrayExpr::new().index;
+        let mut keys = Vec::with_capacity(self.elements.len());
+        let mut values = Vec::with_capacity(self.elements.len());
+        for (key, value) in self.elements {
+            keys.push(key.unwrap_or_else(|| {
+                index += 1;
+                Expr::constant(index, value.line)
+            }));
+            values.push(value);
+        }
+        (keys, values, self.php_variadic)
+    }
+}
+
 /// An argument node as the extractor holds it ([`Bound`]).
 trait ArgumentNode {
     fn node(&self) -> &Expr;
