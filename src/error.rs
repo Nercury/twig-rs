@@ -465,7 +465,9 @@ impl Error {
     /// ```
     pub fn source_excerpt(&self, radius: usize) -> Option<SourceExcerpt> {
         let source = self.inner.source.as_ref()?;
-        let line = usize::try_from(self.inner.line).ok().filter(|&line| line > 0)?;
+        let line = usize::try_from(self.inner.line)
+            .ok()
+            .filter(|&line| line > 0)?;
         let code = source.excerpt_code();
         let first_line = line.saturating_sub(radius).max(1);
         let mut lines = Vec::new();
@@ -690,7 +692,11 @@ fn clip(text: &str, caret: Option<usize>) -> (std::borrow::Cow<'_, str>, Option<
             .min(length - REPORT_WIDTH)
     });
     let end = start + REPORT_WIDTH;
-    let mut shown: String = if start > 0 { "...".into() } else { String::new() };
+    let mut shown: String = if start > 0 {
+        "...".into()
+    } else {
+        String::new()
+    };
     let offset = shown.chars().count();
     shown.extend(text.chars().skip(start).take(REPORT_WIDTH));
     if end < length {
