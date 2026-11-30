@@ -19,6 +19,9 @@ struct SourceInner {
     code: Box<[u8]>,
     name: String,
     path: Path,
+    /// The code of the template a source without code stands for (a template compiled without `debug`), kept for
+    /// error excerpts only: [`code`](Source::code) stays `''` as in Twig.
+    retained: Option<Arc<[u8]>>,
 }
 
 /// What a lazily resolved path asks for the path when the path is first needed: the closure of
@@ -109,7 +112,27 @@ impl Source {
                 code: code.into().into_boxed_slice(),
                 name: name.into(),
                 path,
+                retained: None,
             }),
+        }
+    }
+
+    /// Keeps `code` as the code of the template this source stands for, for error excerpts
+    /// ([`Error::source_excerpt`](crate::Error::source_excerpt)) only; [`code`](Self::code) does not change. Applies to
+    /// a source no clone of which exists yet (a source just built); another one comes back unchanged.
+    pub(crate) fn with_retained_code(mut self, code: Arc<[u8]>) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.retained = Some(code);
+        }
+        self
+    }
+
+    /// The code an error excerpt shows: the code, or for a template compiled without `debug` (whose source has no
+    /// code, as in Twig) the code it was compiled from.
+    pub(crate) fn excerpt_code(&self) -> &[u8] {
+        match &self.inner.retained {
+            Some(code) if self.inner.code.is_empty() => code,
+            _ => &self.inner.code,
         }
     }
 

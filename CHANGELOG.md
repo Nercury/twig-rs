@@ -78,6 +78,13 @@ bug.
   `Array::get_prepared_hinted()` and `insert_prepared_hinted()`, lookups that try a remembered position first, and
   `PreparedKey::hash()`. Array tables are `triomphe::Arc`s (a new dependency of twig-value), whose uniqueness check
   before a write is a load.
+- Error reports: `{:#}` and `{:?}` of a `twig::Error` print the class and message, `--> name:line:column`, the source
+  lines around the line with the line marked and a caret under the column, then the previous errors (PHP throwables'
+  own previous errors included), so `fn main() -> twig::Result<()>` and `unwrap()` show where a template failed; `{}`
+  stays Twig's `getMessage()` and `{:#?}` lists the fields. `Error::source_excerpt(radius)` returns the parts
+  (`SourceExcerpt`: name, path, line, column, numbered lines) for error pages and logs, also without `debug`: the
+  environment keeps the code of templates compiled without it for the excerpt, while their source context keeps
+  Twig's empty code.
 - twig-value: `Array` implements `Extend<(K, V)>` and `FromIterator<(K, V)>` for any `K: Into<ArrayKey>` and
   `V: Into<Value>` (`FromIterator` took `Value`s only), each pair written as `insert()` writes it: `page.extend(request)`
   merges two contexts with PHP's key normalisation, the last write winning.

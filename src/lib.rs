@@ -1091,6 +1091,46 @@
 //! # Ok::<(), twig::Error>(())
 //! ```
 //!
+//! `{}` is only Twig's message. For people, `{:#}` and `{:?}` print a [report](Error#reports): the class and message,
+//! the template and line, the source lines around the line with the line marked (`>`) and a caret under the column
+//! when it is known, then the previous errors, so the error a `fn main() -> twig::Result<()>` returns or an
+//! `unwrap()` panics with shows where the template failed (`{:#?}` lists the fields instead).
+//! [`Error::source_excerpt`] gives the parts of the excerpt (name, path, line, column, the numbered lines) for an
+//! error page or a log line of a development build, without `debug`: an environment keeps the code of the templates
+//! it compiles for the excerpt, while their source context keeps Twig's empty code.
+//!
+//! ```
+//! use twig::{Array, Environment, loader::ArrayLoader};
+//!
+//! let env = Environment::new(ArrayLoader::new([(
+//!     "index.html",
+//!     "<ul>\n{% for item in items %}\n  <li>{{ item|upper }</li>\n{% endfor %}\n</ul>",
+//! )]));
+//! let error = env.render("index.html", Array::new()).unwrap_err();
+//! assert_eq!(error.to_string(), "Unexpected \"}\" in \"index.html\" at line 3 column 21.");
+//! assert_eq!(
+//!     format!("{error:#}"),
+//!     r#"Twig\Error\SyntaxError: Unexpected "}" in "index.html" at line 3 column 21.
+//!  --> index.html:3:21
+//!   |
+//! 1 | <ul>
+//! 2 | {% for item in items %}
+//! 3 >   <li>{{ item|upper }</li>
+//!   |                     ^
+//! 4 | {% endfor %}
+//! 5 | </ul>"#,
+//! );
+//!
+//! // the parts, for an HTML error page (escape them there)
+//! let excerpt = error.source_excerpt(1).expect("the error has a line");
+//! for (number, line) in excerpt.numbered_lines() {
+//!     let marker = if number == excerpt.line { ">" } else { " " };
+//!     println!("{marker}{number:>4} {line}");
+//! }
+//! assert_eq!(excerpt.error_line(), Some("  <li>{{ item|upper }</li>"));
+//! # Ok::<(), twig::Error>(())
+//! ```
+//!
 //! PHP warnings, notices and deprecations (`Array to string conversion`, Twig's own deprecations, those of
 //! deprecated callables) do not stop PHP. twig-rs never prints them: the environment's
 //! [`DiagnosticsPolicy`](runtime::DiagnosticsPolicy) ignores them (the default), records them (`Collect`; read them
@@ -1198,7 +1238,7 @@ pub mod token_parser;
 pub mod visitor;
 pub mod vm;
 
-pub use error::{Error, ErrorKind, Result};
+pub use error::{Error, ErrorKind, Result, SourceExcerpt};
 pub use extension::{
     CallableParameter, DebugExtension, Extension, SandboxExtension, StringLoaderExtension,
     TwigFilter, TwigFunction, TwigTest,

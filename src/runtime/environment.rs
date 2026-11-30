@@ -353,10 +353,19 @@ fn encode_autoescape_strategy(strategy: &ConstantValue) -> Vec<u8> {
 /// name, and for a template with a path, a path resolved when it is first needed
 /// (`Source::createWithLazyPath('', $name, $this->getSourcePath(...))`, see [`TemplatePath`]), else
 /// `new Source('', $name, '')`. `loader` is the loader the file was compiled with.
+///
+/// The code stays with the source for error excerpts ([`Error::source_excerpt`]), invisible to
+/// [`Source::code`].
 fn without_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>) {
+    let code: Arc<[u8]> = Arc::from(program.source.code());
+    strip_code(program, loader, &code);
+}
+
+/// [`without_code`] of a program and its embedded programs, which share the code of their file.
+fn strip_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>, code: &Arc<[u8]>) {
     let program = Arc::make_mut(program);
     let name = program.source.name().to_owned();
-    program.source = if program.source.path().is_empty() {
+    let source = if program.source.path().is_empty() {
         Source::new(Vec::new(), name)
     } else {
         let path = TemplatePath {
@@ -366,9 +375,10 @@ fn without_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>) {
         };
         Source::with_path_resolver(Vec::new(), name, path)
     };
+    program.source = source.with_retained_code(Arc::clone(code));
     for embedded in &mut program.embedded {
         // embedded programs nest as deep as templates nest `embed` tags
-        crate::stack::ensure_sufficient_stack(|| without_code(embedded, loader));
+        crate::stack::ensure_sufficient_stack(|| strip_code(embedded, loader, code));
     }
 }
 

@@ -111,6 +111,38 @@ impl ErrorKind {
 ///
 /// An error of a kind that is not a Twig error ([`ErrorKind::Logic`], [`ErrorKind::Php`]) stands for that PHP
 /// throwable: its message is the raw message, whatever line or source is set.
+///
+/// # Reports
+///
+/// `{}` prints Twig's message and nothing else (it is what Twig's `getMessage()` returns, byte for byte). `{:#}` and
+/// `{:?}` print a report for people: the PHP class and the message, the template and line, the source lines around
+/// the line with the line marked (and a caret under the column when it is known, see [`source_excerpt`]), then each
+/// previous error. So `fn main() -> twig::Result<()>` and `unwrap()` show where a template failed. `{:#?}` lists the
+/// fields of the error instead.
+///
+/// ```
+/// use twig::{Array, Environment, EnvironmentOptions, loader::ArrayLoader};
+///
+/// let env = Environment::with_options(
+///     ArrayLoader::new([("page.html", "<p>\n{{ 10 / count }}\n</p>")]),
+///     EnvironmentOptions { strict_variables: true, ..Default::default() },
+/// );
+/// let error = env.render("page.html", twig::context! { count => 0 }).unwrap_err();
+/// assert_eq!(
+///     format!("{error:#}"),
+///     "Twig\\Error\\RuntimeError: An exception has been thrown during the rendering of a template \
+///      (\"Division by zero\") in \"page.html\" at line 2.
+///  --> page.html:2
+///   |
+/// 1 | <p>
+/// 2 > {{ 10 / count }}
+/// 3 | </p>
+/// caused by: DivisionByZeroError: Division by zero",
+/// );
+/// assert_eq!(format!("{error:?}"), format!("{error:#}"));
+/// ```
+///
+/// [`source_excerpt`]: Error::source_excerpt
 #[derive(Clone)]
 pub struct Error {
     inner: Box<Inner>,
@@ -407,24 +439,318 @@ impl Error {
     }
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message())
+impl Error {
+    /// The lines of the template source around the error's line: `radius` lines before and after it, with the
+    /// template name, path, line and column, for error pages and logs of development builds.
+    ///
+    /// `None` when the error has no source or no line (`template_line() <= 0`), or when the line is not in the code.
+    /// A template compiled without `debug` reports a source without code at runtime (`getSourceContext()->getCode()`
+    /// is `''` in Twig), but the environment keeps its code for the excerpt, so the excerpt does not need `debug`.
+    /// Lines end at `"\n"`, `"\r\n"` and `"\r"`, as Twig's lexer counts them; bytes that are not UTF-8 are replaced
+    /// with U+FFFD.
+    ///
+    /// ```
+    /// use twig::{Array, Environment, loader::ArrayLoader};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([(
+    ///     "page.html",
+    ///     "<ul>\n{% for item in items %}\n  <li>{{ item.name|upper }</li>\n{% endfor %}\n</ul>",
+    /// )]));
+    /// let error = env.render("page.html", Array::new()).unwrap_err();
+    /// let excerpt = error.source_excerpt(1).expect("the error has a line");
+    /// assert_eq!((excerpt.name.as_str(), excerpt.line, excerpt.column), ("page.html", 3, Some(26)));
+    /// assert_eq!(excerpt.first_line, 2);
+    /// assert_eq!(excerpt.lines, ["{% for item in items %}", "  <li>{{ item.name|upper }</li>", "{% endfor %}"]);
+    /// assert_eq!(excerpt.error_line(), Some("  <li>{{ item.name|upper }</li>"));
+    /// ```
+    pub fn source_excerpt(&self, radius: usize) -> Option<SourceExcerpt> {
+        let source = self.inner.source.as_ref()?;
+        let line = usize::try_from(self.inner.line).ok().filter(|&line| line > 0)?;
+        let code = source.excerpt_code();
+        let first_line = line.saturating_sub(radius).max(1);
+        let mut lines = Vec::new();
+        let mut found = false;
+        for (index, text) in split_lines(code).enumerate() {
+            let number = index + 1;
+            if number < first_line {
+                continue;
+            }
+            if number > line.saturating_add(radius) {
+                break;
+            }
+            found |= number == line;
+            lines.push(String::from_utf8_lossy(text).into_owned());
+        }
+        if !found {
+            return None;
+        }
+        Some(SourceExcerpt {
+            name: source.name().to_owned(),
+            path: source.path().to_owned(),
+            line,
+            column: self.inner.column,
+            first_line,
+            lines,
+        })
+    }
+
+    /// The report of `{:#}` and `{:?}`.
+    fn write_report(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.class_name(), self.message())?;
+        if let Some(excerpt) = self.source_excerpt(REPORT_RADIUS) {
+            write!(f, "\n{excerpt}")?;
+        } else if let Some(source) = &self.inner.source
+            && self.inner.line > 0
+        {
+            let place = if source.path().is_empty() {
+                source.name()
+            } else {
+                source.path()
+            };
+            write!(f, "\n --> {place}:{}", self.inner.line)?;
+        }
+        let mut next = Cause::after(self);
+        while let Some(cause) = next {
+            next = match cause {
+                Cause::Std(error) => match error.downcast_ref::<Error>() {
+                    Some(twig) => {
+                        write!(f, "\ncaused by: {}: {}", twig.class_name(), twig.message())?;
+                        Cause::after(twig)
+                    }
+                    None => match error.downcast_ref::<PhpError>() {
+                        Some(php) => {
+                            write!(f, "\ncaused by: {php}")?;
+                            php.previous().map(Cause::Php)
+                        }
+                        None => {
+                            write!(f, "\ncaused by: {error}")?;
+                            error.source().map(Cause::Std)
+                        }
+                    },
+                },
+                Cause::Php(php) => {
+                    write!(f, "\ncaused by: {php}")?;
+                    php.previous().map(Cause::Php)
+                }
+            };
+        }
+        Ok(())
     }
 }
 
+/// A link of the chain of previous errors a report lists.
+#[derive(Clone, Copy)]
+enum Cause<'a> {
+    Std(&'a (dyn std::error::Error + 'static)),
+    Php(&'a PhpError),
+}
+
+impl<'a> Cause<'a> {
+    /// The error before `error`: its previous error, else the previous error of the PHP throwable it stands for.
+    fn after(error: &'a Error) -> Option<Cause<'a>> {
+        std::error::Error::source(error)
+            .map(Cause::Std)
+            .or_else(|| error.inner.php.as_ref()?.previous().map(Cause::Php))
+    }
+}
+
+/// The lines before and after the error line that a report shows.
+const REPORT_RADIUS: usize = 2;
+
+/// The characters of a line a report shows; a longer line is cut around the column.
+const REPORT_WIDTH: usize = 120;
+
+/// The lines of template code: `"\r\n"`, `"\r"` and `"\n"` end a line (Twig's lexer normalises the first two to the
+/// third before it counts lines); the text after the last line break is the last line, empty or not.
+fn split_lines(code: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = Some(code);
+    std::iter::from_fn(move || {
+        let text = rest?;
+        match text.iter().position(|&b| b == b'\n' || b == b'\r') {
+            Some(end) => {
+                let skip = if text[end] == b'\r' && text.get(end + 1) == Some(&b'\n') {
+                    2
+                } else {
+                    1
+                };
+                rest = Some(&text[end + skip..]);
+                Some(&text[..end])
+            }
+            None => {
+                rest = None;
+                Some(text)
+            }
+        }
+    })
+}
+
+/// Lines of a template around the line of an error: what [`Error::source_excerpt`] returns.
+///
+/// Its [`Display`](fmt::Display) is the frame of an error report, without the message: the location, then the lines
+/// numbered, the error line marked with `>` and, when the column is known, a `^` under it.
+///
+/// ```
+/// use twig::{Array, Environment, loader::ArrayLoader};
+///
+/// let env = Environment::new(ArrayLoader::new([("index.html", "<h1>\n{{ title|upper }\n</h1>")]));
+/// let excerpt = env.render("index.html", Array::new()).unwrap_err().source_excerpt(1).unwrap();
+/// assert_eq!(
+///     excerpt.to_string(),
+///     " --> index.html:2:16\n  |\n1 | <h1>\n2 > {{ title|upper }\n  |                ^\n3 | </h1>",
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SourceExcerpt {
+    /// The template name ([`Source::name`]).
+    pub name: String,
+    /// The template path, `""` when the loader gives none ([`Source::path`]).
+    pub path: String,
+    /// The 1-based line of the error ([`Error::template_line`]).
+    pub line: usize,
+    /// The 1-based column of the error, in bytes, when known ([`Error::template_column`]).
+    pub column: Option<usize>,
+    /// The number of the first line of [`lines`](Self::lines).
+    pub first_line: usize,
+    /// The lines, without their line breaks.
+    pub lines: Vec<String>,
+}
+
+impl SourceExcerpt {
+    /// The line of the error.
+    pub fn error_line(&self) -> Option<&str> {
+        self.lines
+            .get(self.line.checked_sub(self.first_line)?)
+            .map(String::as_str)
+    }
+
+    /// The lines with their numbers.
+    pub fn numbered_lines(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| (self.first_line + index, line.as_str()))
+    }
+}
+
+impl fmt::Display for SourceExcerpt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let place = if self.path.is_empty() {
+            &self.name
+        } else {
+            &self.path
+        };
+        let last = self.first_line + self.lines.len().saturating_sub(1);
+        let width = last.to_string().len();
+        write!(f, "{:width$}--> {place}:{}", "", self.line)?;
+        if let Some(column) = self.column {
+            write!(f, ":{column}")?;
+        }
+        write!(f, "\n{:width$} |", "")?;
+        for (number, text) in self.numbered_lines() {
+            if number != self.line {
+                let (shown, _) = clip(text, None);
+                write!(f, "\n{number:>width$} | {shown}")?;
+                continue;
+            }
+            // the column counts bytes of the line; the caret goes under the character holding that byte
+            let caret = self.column.map(|column| {
+                let bytes = text.as_bytes();
+                let mut offset = column.saturating_sub(1).min(bytes.len());
+                while !text.is_char_boundary(offset) {
+                    offset -= 1;
+                }
+                text[..offset].chars().count()
+            });
+            let (shown, caret) = clip(text, caret);
+            write!(f, "\n{number:>width$} > {shown}")?;
+            if let Some(caret) = caret {
+                let pad: String = shown
+                    .chars()
+                    .take(caret)
+                    .map(|c| if c == '\t' { '\t' } else { ' ' })
+                    .collect();
+                write!(f, "\n{:width$} | {pad}^", "")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A line cut to [`REPORT_WIDTH`] characters around `caret` (a character index), with `...` where it is cut, and
+/// the caret's index in the cut line.
+fn clip(text: &str, caret: Option<usize>) -> (std::borrow::Cow<'_, str>, Option<usize>) {
+    let length = text.chars().count();
+    if length <= REPORT_WIDTH {
+        return (text.into(), caret);
+    }
+    let start = caret.map_or(0, |caret| {
+        caret
+            .saturating_sub(REPORT_WIDTH / 2)
+            .min(length - REPORT_WIDTH)
+    });
+    let end = start + REPORT_WIDTH;
+    let mut shown: String = if start > 0 { "...".into() } else { String::new() };
+    let offset = shown.chars().count();
+    shown.extend(text.chars().skip(start).take(REPORT_WIDTH));
+    if end < length {
+        shown.push_str("...");
+    }
+    (shown.into(), caret.map(|caret| caret - start + offset))
+}
+
+/// `{}` is Twig's `getMessage()` ([`message`](Error::message)); `{:#}` is the [report](Error#reports): the class and
+/// message, the location, an excerpt of the source with the line marked and the previous errors.
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            self.write_report(f)
+        } else {
+            f.write_str(&self.message())
+        }
+    }
+}
+
+/// `{:?}` is the [report](Error#reports), so that an error a `main() -> twig::Result<()>` returns, or that
+/// `unwrap()` panics with, shows where it happened; `{:#?}` lists the fields (on one line).
 impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let inner = &*self.inner;
+        if f.alternate() {
+            // on one line: pretty printing would nest an indentation adapter per previous error
+            write!(f, "{:?}", Fields(self))
+        } else {
+            self.write_report(f)
+        }
+    }
+}
+
+/// The fields of an error, as `{:#?}` lists them.
+struct Fields<'a>(&'a Error);
+
+impl fmt::Debug for Fields<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let inner = &*self.0.inner;
         f.debug_struct("Error")
             .field("kind", &inner.kind)
             .field("raw_message", &inner.raw_message)
             .field("line", &inner.line)
             .field("column", &inner.column)
             .field("source", &inner.source.as_ref().map(Source::name))
-            .field("previous", &Grown(&inner.previous))
+            .field("previous", &Grown(&inner.previous.as_deref().map(Previous)))
             .field("php", &inner.php)
             .finish()
+    }
+}
+
+/// A previous error in the fields of `{:#?}`: the fields again for a Twig error, its `Debug` for another error.
+struct Previous<'a>(&'a (dyn std::error::Error + Send + Sync + 'static));
+
+impl fmt::Debug for Previous<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.downcast_ref::<Error>() {
+            Some(error) => Fields(error).fmt(f),
+            None => fmt::Debug::fmt(self.0, f),
+        }
     }
 }
 

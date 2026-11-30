@@ -417,7 +417,8 @@ fn long_chains_of_previous_errors() {
         for i in 0..5000 {
             error = twig::Error::runtime(format!("level {i}")).with_previous(error);
         }
-        assert!(format!("{error:?}").contains("\"leaf\""));
+        assert!(format!("{error:#?}").contains("\"leaf\""));
+        assert!(format!("{error:?}").ends_with("\ncaused by: Twig\\Error\\RuntimeError: leaf"));
         let mut php = PhpError::error("leaf");
         for i in 0..100_000 {
             php = PhpError::error(format!("level {i}")).with_previous(php);
@@ -435,7 +436,8 @@ fn long_chains_of_previous_errors() {
             (100_000, "leaf".to_owned())
         );
         let error = twig::Error::php(copy);
-        assert!(format!("{error:?}").ends_with("}"));
+        assert!(format!("{error:#?}").ends_with("}"));
+        assert!(format!("{error:?}").ends_with("\ncaused by: Error: leaf"));
         drop(error);
     });
 }
