@@ -82,6 +82,16 @@ bug.
   on 1 MiB threads;
   `research/stack.md` has the stack each recursion takes per level and the cost of the checks (none measurable when
   rendering, compiling 2-3% slower).
+- Time and memory linear in the size of a template wherever PHP's are: appending to and looking up the children of
+  syntax tree containers, block, trait and template tables, embedded templates and loaded template instances are
+  constant-time; the code generator compiles the argument nodes of calls (variadic ones included) instead of copies
+  and keeps what each expression folds to; the parser restores its state after a discarded part (a `guard`'s unused
+  branch) without copying it; comparisons of deep arrays check their recursion guards in a set; a chain of 16 `~` or
+  more is joined at once when rendered instead of copying the string made so far at each level (PHP extends it in
+  place). Inputs within every limit that took minutes or gigabytes (100,000 prints, 100,000 `elseif`, 9,000-operand
+  `~` chains, nested arrays, calls and guards, 16,000 embeds) now take what PHP takes or less; `research/size.md` has the numbers and the costs that remain
+  because Twig has them too, and `tests/scaling.rs` guards them. New API: `CallableArgumentsExtractor::
+  extract_owned_arguments()`, `ast::Nodes::replace()` and `truncate()`.
 
 ### Changed
 
@@ -104,6 +114,9 @@ bug.
 - A `__toString()` returning a `Stringable` object whose conversion throws fails with PHP's `TypeError`
   (`X::__toString(): Return value must be of type string, Y returned`, the exception as the previous one) instead of
   passing that exception on.
+- `dump` (`var_dump`) and `url_encode` (`http_build_query`) fail with PHP's `Allowed memory size of 134217728 bytes
+  exhausted` once their output passes 128 MiB (it grows with the square of the depth of nested arrays), as
+  `sprintf`, `number_format`, `json_encode` and `range` already did.
 - `ast::Expr` and `ast::Node` drop their children with stack growth, so they cannot be destructured by value any more:
   `Expr::into_kind()` and `Node::into_kind()` take them apart.
 - Licensing: twig-rs remains BSD-3-Clause; each crate's `license` field adds the licences of the code it ports (PHP

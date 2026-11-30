@@ -10,4 +10,5 @@ decisions move to `plans/` and then into code.
 | [benchmarks/](benchmarks/) | Criterion results against PHP Twig 3.31.1 (with and without OPcache/JIT) on the same Docker host, before/after the profiling passes, how to re-run the comparison, remaining hot spots. |
 | [timelib-port/](timelib-port/) | How timelib 2022.17 was ported to pure Rust (re2rust scanners, embedded timezonedb), the C differential harness against PHP's own timelib, coverage and status. |
 | [stack.md](stack.md) | The native stack each recursion takes per level (parser, visitors, code generator, VM, value algorithms) before and after the stack growth, measured with `stack-probe/`, and what PHP does at the same depths. |
+| [size.md](size.md) | Inputs within every limit that cost far more time or memory in twig-rs than in PHP (adversarial hunts on the stack branch), PHP's numbers for the same inputs, the causes and fixes, and the costs that remain because Twig has them too. |
 | [rust-ecosystem.md](rust-ecosystem.md) | Crate survey (2026-11), minijinja VM design notes and lessons for the LLTL VM, Rust 2026 conventions, toolchain and PCRE2 build checks. |

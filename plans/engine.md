@@ -176,6 +176,33 @@ limits):
   in the parser, the traverser and the code generator (refreshed when a segment starts and restored after) instead of
   a thread-local; checking less often did not help measurably.
 
+## Size
+
+The sandbox renders untrusted templates, so time and memory must grow with a template's size no faster than in PHP
+(`research/size.md` has the inputs, PHP's numbers and the remaining costs):
+
+- Containers are hash tables where Twig's are PHP arrays: `ast::Nodes` keeps its next int key, finds a child of a
+  list at its key's position and indexes names past 16 children; block tables and the blocks and traits of a
+  template (`runtime::named_table::NamedTable`, `TraitBlocks`), embedded programs (an index by embed index per file)
+  and template instances (by a `ClassId` of their class key, which holds the template code for an `ArrayLoader`) are
+  found in constant time; the correctness visitor's root nodes are a set.
+- The code generator compiles the argument nodes of a call themselves (`CallableArgumentsExtractor::bind_arguments()`),
+  also in the array of a variadic callable (`VariadicArguments::into_parts()`), and `PhpModel` keeps what each
+  expression folds to, by address (strings over 256 bytes are folded again when asked), folds a chain of `~` in one pass
+  into one buffer, and does not fold the operands of `~` to find a constant array; the parser moves the arguments of
+  `block()` and `attribute()` into their nodes and restores its state after a discarded part
+  (`subparse_ignore_unknown_twig_callables()`) from a checkpoint and an undo log of the changes to macros and imports. A
+  chain of 16 `~` or more compiles to its first concatenation, a `StringCast` of the right operand of each level above
+  it and one `ConcatStrings` that joins them, as PHP's `ZEND_CONCAT` extends its left operand in place
+  (`CONCAT_CHAIN_MIN`, `ConcatLink`).
+- Values: the recursion guards of a comparison are a set past 16 levels; `var_dump` and `http_build_query` stop at
+  128 MiB of output with PHP's memory-limit error.
+- `tests/scaling.rs` compiles and renders inputs far beyond where a quadratic cost shows, within a deadline.
+- Open, mirroring Twig: trees Twig copies at each level grow exponentially (nested `default`, `??`, `?:`, sandboxed
+  subscripts); sharing subtrees or compiling the sandbox's second node once would make them linear in code size.
+  Quadratic in PHP too: the token injection of many embeds, the null-safe walk of attribute chains, `array_merge()` of
+  block tables per `parent()` of a trait block, `~` chains nested to the right.
+
 ## Runtime (`src/runtime`)
 
 - `Template`: per-instance state of a compiled class: `program`, `family` (root program of the file), `key` (class

@@ -168,6 +168,7 @@ inner conversion (`RuntimeException: boom` thrown by the inner `__toString()`). 
 and gigabytes at this depth), so the bisection ran with `memory_limit` 256M, which turns a failure into a quick
 `Allowed memory size ... exhausted` and leaves a success alone.
 
-Compiling deep chains takes time quadratic in their depth in twig-rs, before and after (the PHP model folds every
-operand again at every level): a `~` chain of 8,000 operands compiles in 0.3 s in release builds, nested sequences
-cost more (5,000 levels: 20 s in debug builds).
+Compiling deep chains took time quadratic in their depth in twig-rs, before and after the stack growth (the PHP model
+folded every operand again at every level), and on a small thread every walk down crossed stack segments: a `~` chain
+of 8,000 operands compiled in 0.3 s on a large stack and in 10 s on 1 MiB. The PHP model now keeps what each
+expression folds to, and they compile in linear time on any stack (`research/size.md`).
