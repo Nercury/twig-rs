@@ -2,7 +2,7 @@
 
 The sandbox renders untrusted templates, so a small template must not cost disproportionate CPU time or memory where
 PHP Twig does not. After the stack growth (`research/stack.md`) let templates nest up to the parser's limit of 10,000
-levels, adversarial hunts on the stack branch (7dcf926) found inputs within every documented limit that took minutes or
+levels, adversarial hunts on the stack branch (d903115) found inputs within every documented limit that took minutes or
 gigabytes in twig-rs and a fraction of that in PHP. This note records them, what PHP does with the same input, the
 causes and the fixes, and the costs that remain because Twig has them too.
 
@@ -10,7 +10,7 @@ causes and the fixes, and the costs that remain because Twig has them too.
 
 - twig-rs: release builds, a probe outside the workspace that compiles (`Environment::load()`) and renders each input
   on a thread of 1 MiB (the stack of the Windows main thread), with a counting global allocator for the peak of live
-  heap memory; Windows x64, rustc 1.100.0, 2026-11-30. "Before" is 7dcf926, "after" this work.
+  heap memory; Windows x64, rustc 1.100.0, 2026-11-30. "Before" is d903115, "after" this work.
 - PHP: the oracle (PHP 8.5.13, Twig 3.31.1, `research/php-oracle/`), one container per input, timed inside PHP
   (`microtime()` around `$twig->load()` and `render()`, without the start of the container), the peak from
   `memory_get_peak_usage(true)`, `memory_limit` 1G unless noted (4G for the largest, 128M where PHP's default decides).
@@ -49,13 +49,13 @@ Times are compile (+ render where it matters); memory is the peak.
 
 ## Speed
 
-`cargo bench` (release builds), 7dcf926 against 08dc8d9 (all of this work but the last change below), each binary in a
+`cargo bench` (release builds), d903115 against fb3ac75 (all of this work but the last change below), each binary in a
 process of its own, not pinned, alternating which runs first: 10 rounds of `compile/*` and 6 of `render/*` and
 `micro/*` (1 s of warm-up, 3 s of measurement each); the ratio of criterion's medians in the same round, median over
 the rounds. The machine was shared with other agents' builds: single rounds ranged from 0.33 to 1.75 for compile and
 0.57 to 1.27 for render, so only the medians mean anything, and no change below about 5% shows.
 
-| benchmark | 08dc8d9 / 7dcf926 | benchmark | 08dc8d9 / 7dcf926 |
+| benchmark | fb3ac75 / d903115 | benchmark | fb3ac75 / d903115 |
 |---|---:|---|---:|
 | compile/dates | 0.849 | render/dates | 0.974 |
 | compile/escaping | 0.925 | render/escaping | 0.984 |
@@ -67,7 +67,7 @@ the rounds. The machine was shared with other agents' builds: single rounds rang
 The `micro` group was within 0.96 and 1.05, except `micro/text` (1.089). Renders that take a microsecond pay for the
 second lookup of a load (the class key's id, then the instance by id): 12 rounds of `micro/hello`, `micro/print_int`
 and `micro/text` with a second copy of the base binary gave 1.016, 0.997 and 1.009 for the copy and 1.070, 1.025 and
-1.033 for 08dc8d9; with the maps by class id hashed with foldhash instead of SipHash, 12 more rounds gave 0.991, 1.002
+1.033 for fb3ac75; with the maps by class id hashed with foldhash instead of SipHash, 12 more rounds gave 0.991, 1.002
 and 1.003 (the code before that change 0.987, 1.053 and 1.040), and `render/inheritance` and `render/macros` 0.972 and
 0.992.
 
