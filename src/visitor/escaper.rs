@@ -257,7 +257,9 @@ impl EscaperPass<'_> {
                 .and_then(|(_, child)| child.as_expr_mut())
                 .ok_or_else(|| missing_node(name, &class))?;
             if is_operator_escape_expr(operand) {
-                self.escape_conditional(operand, strategy)?;
+                crate::stack::ensure_sufficient_stack(|| {
+                    self.escape_conditional(operand, strategy)
+                })?;
             } else {
                 self.escape_expression(operand, strategy)?;
             }

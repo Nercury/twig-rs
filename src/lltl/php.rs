@@ -1113,9 +1113,10 @@ pub(crate) fn generated_parse_error(node: &crate::ast::Node) -> bool {
         return true;
     }
     match &node.kind {
-        crate::ast::NodeKind::Module(module) => {
-            module.embedded_templates().any(generated_parse_error)
-        }
+        // embedded templates nest as deep as the template nests `embed` tags
+        crate::ast::NodeKind::Module(module) => module.embedded_templates().any(|embedded| {
+            crate::stack::ensure_sufficient_stack(|| generated_parse_error(embedded))
+        }),
         _ => false,
     }
 }
