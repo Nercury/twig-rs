@@ -19,6 +19,7 @@ mod environment;
 pub(crate) mod functions;
 pub(crate) mod macros;
 mod markup;
+mod named_table;
 mod regex;
 mod runtime_loader;
 pub mod sandbox;

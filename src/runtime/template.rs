@@ -12,6 +12,7 @@ use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, V
 use super::composition;
 use super::environment::Environment;
 use super::macros::MacroNamespace;
+use super::named_table::NamedTable;
 use super::typed_property::verify_property_type;
 use crate::deprecation::Deprecation;
 use crate::error::{Error, Result};
@@ -37,13 +38,13 @@ pub(crate) struct BlockRef {
 /// appearance, the right-hand value wins".
 #[derive(Clone, Default)]
 pub(crate) struct Blocks {
-    entries: Arc<Vec<(PhpString, BlockRef)>>,
+    entries: Arc<NamedTable<BlockRef>>,
 }
 
 impl Blocks {
     pub(crate) fn from_entries(entries: Vec<(PhpString, BlockRef)>) -> Blocks {
         Blocks {
-            entries: Arc::new(entries),
+            entries: Arc::new(NamedTable::from_vec(entries)),
         }
     }
 
@@ -54,10 +55,7 @@ impl Blocks {
 
     /// The block named `name` (`$blocks[$name]`).
     pub(crate) fn get(&self, name: &[u8]) -> Option<&BlockRef> {
-        self.entries
-            .iter()
-            .find(|(key, _)| key.as_bytes() == name)
-            .map(|(_, block)| block)
+        self.entries.get(name)
     }
 
     /// The block names in order (`array_keys($blocks)`).
@@ -80,12 +78,11 @@ impl Blocks {
         }
         let mut entries = (*self.entries).clone();
         for (name, block) in other.entries.iter() {
-            match entries.iter_mut().find(|(key, _)| key == name) {
-                Some(entry) => entry.1 = block.clone(),
-                None => entries.push((name.clone(), block.clone())),
-            }
+            entries.set(name.clone(), block.clone());
         }
-        Blocks::from_entries(entries)
+        Blocks {
+            entries: Arc::new(entries),
+        }
     }
 }
 
@@ -130,7 +127,7 @@ pub struct Template {
     parent: Mutex<ParentSlot>,
     traits: Vec<(PhpString, BlockRef)>,
     trait_aliases: Vec<(PhpString, PhpString)>,
-    blocks: Vec<(PhpString, BlockSlot)>,
+    blocks: NamedTable<BlockSlot>,
     /// `$this->macroNamespace` (`getMacroNamespace()`), made on first use.
     macro_namespace: OnceLock<Value>,
 }
@@ -184,17 +181,18 @@ impl Template {
         } else {
             ParentSlot::None
         };
-        let mut blocks: Vec<(PhpString, BlockSlot)> = traits
-            .blocks
-            .iter()
-            .map(|(name, block)| (name.clone(), BlockSlot::Trait(block.clone())))
-            .collect();
+        let mut blocks = NamedTable::from_vec(
+            traits
+                .blocks
+                .iter()
+                .map(|(name, block)| (name.clone(), BlockSlot::Trait(block.clone())))
+                .collect(),
+        );
         for block in program.blocks() {
-            let name = PhpString::from(block.name.as_slice());
-            match blocks.iter_mut().find(|(key, _)| *key == name) {
-                Some(entry) => entry.1 = BlockSlot::Own(block.unit),
-                None => blocks.push((name, BlockSlot::Own(block.unit))),
-            }
+            blocks.set(
+                PhpString::from(block.name.as_slice()),
+                BlockSlot::Own(block.unit),
+            );
         }
         Template {
             program,
@@ -276,10 +274,7 @@ impl Template {
 
     /// The template's own `$this->blocks` entry for `name` (one of its block methods or a trait block).
     pub(crate) fn own_block(self: &Arc<Self>, name: &[u8]) -> Option<BlockRef> {
-        self.blocks
-            .iter()
-            .find(|(key, _)| key.as_bytes() == name)
-            .map(|(_, slot)| self.resolve_slot(slot))
+        self.blocks.get(name).map(|slot| self.resolve_slot(slot))
     }
 
     fn resolve_slot(self: &Arc<Self>, slot: &BlockSlot) -> BlockRef {
