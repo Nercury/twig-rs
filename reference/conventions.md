@@ -14,7 +14,11 @@
   RUSTDOCFLAGS=-Dwarnings cargo +stable doc --workspace --no-deps --all-features
   cargo +1.88 check --workspace --all-targets --all-features   # MSRV
   cargo deny check                                               # licences, advisories (cargo install cargo-deny)
+  cd examples-web && cargo +stable fmt --check && cargo +stable test && cargo +stable clippy --all-targets -- -D warnings
   ```
+
+  `examples-web/` (the web framework examples) is a separate workspace with its own lock file and Rust 1.89: the last
+  line checks it, and the main workspace's checks do not cover it.
 
   Without `--all-features` the default build must pass too (`cargo +stable test --workspace`, and its clippy run). The test suite never
   needs Docker; only regenerating oracle vectors and fuzzing do.
