@@ -6,18 +6,18 @@
 //! security and translation components, which this example replaces with small stand-ins: a fixed route table, a
 //! version query string, the demo session store and a two-locale message catalogue.
 //!
-//! The helpers that need the request (`url`, `csrf_token`, `trans`) read it from the request scope that
-//! [`Site::render`](crate::Site::render) opens around a render ([`with_request`]), not from the template context:
-//! Twig runs a macro with its arguments and the globals only, so a context variable is not there when
-//! `csrf_token()` is called from a form macro, while a scope of the rendering thread is (a render runs on the
-//! thread that calls it, from start to end). This is how Symfony's helpers work too: they ask services that know the
-//! current request. The `app` variable, which pages, layouts and includes use, is in the context.
+//! The helpers that need the request (`url`, `csrf_token`, `trans`) read it from the `app` variable in their context
+//! ([`AppVariable::of`]). `app` is a per-render global (`TemplateWrapper::with_globals`), not a context variable, so
+//! it is there inside macros too: Twig runs a macro with its arguments and the globals only, and `csrf_token()` is
+//! typically called from a form macro.
 
-use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use twig::extension::{Call, ConstantValue};
-use twig::value::object::{ObjectBuilder, ObjectRef, Param};
+use twig::value::object::{
+    CallArgs, ClassBuilder, ClassRef, FunctionKind, MethodParams, Object, ObjectBuilder, ObjectRef,
+    Param, undefined_method,
+};
 use twig::value::{Diagnostics, PhpError, PhpResult, ThrowableClass, convert};
 use twig::{Array, CallableParameter, Environment, TwigFilter, TwigFunction, Value, context};
 
@@ -42,39 +42,6 @@ pub const ASSET_VERSION: &str = "1";
 /// The locales of the catalogue; the first is the default.
 pub const LOCALES: &[&str] = &["en", "lt"];
 
-thread_local! {
-    /// The request of the render running on this thread.
-    static CURRENT: RefCell<Option<RequestContext>> = const { RefCell::new(None) };
-}
-
-/// Runs `render` with `request` as the current request of the helpers, and restores the previous one afterwards
-/// (also when `render` panics), so renders nest.
-pub fn with_request<R>(request: &RequestContext, render: impl FnOnce() -> R) -> R {
-    struct Restore(Option<RequestContext>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            CURRENT.set(self.0.take());
-        }
-    }
-    let _restore = Restore(CURRENT.replace(Some(request.clone())));
-    render()
-}
-
-/// Applies `f` to the current request.
-///
-/// # Errors
-///
-/// A `LogicException` outside [`with_request`] (a render through the `Environment` instead of the `Site`).
-fn current<R>(helper: &str, f: impl FnOnce(&RequestContext) -> R) -> Result<R, PhpError> {
-    CURRENT.with_borrow(|request| match request {
-        Some(request) => Ok(f(request)),
-        None => Err(PhpError::new(
-            ThrowableClass::LogicException,
-            format!("{helper}() needs the request: render with Site::render."),
-        )),
-    })
-}
-
 /// Registers the helpers on an environment (before its first template is loaded).
 ///
 /// # Errors
@@ -94,11 +61,15 @@ pub fn register(env: &Environment, sessions: Arc<Sessions>) -> twig::Result<()> 
 
     // url(name, parameters = []): the absolute URL of a route
     env.add_function(
-        TwigFunction::typed("url", |name: String, parameters: Array| {
-            let base_url = current("url", |request| request.base_url.clone())?;
-            Ok::<_, PhpError>(base_url + &generate_path(&name, &parameters)?)
-        })
-        .params([CallableParameter::required("name"), empty_array()]),
+        TwigFunction::typed(
+            "url",
+            |call: &mut Call<'_>, name: String, parameters: Array| {
+                let request = AppVariable::of(&call.context(), "url")?;
+                Ok::<_, PhpError>(request.base_url + &generate_path(&name, &parameters)?)
+            },
+        )
+        .params([CallableParameter::required("name"), empty_array()])
+        .needs_context(),
     )?;
 
     // asset(path): the public URL of a file (Symfony's AssetExtension with a version strategy)
@@ -111,12 +82,15 @@ pub fn register(env: &Environment, sessions: Arc<Sessions>) -> twig::Result<()> 
 
     // csrf_token(token_id): the session's CSRF token for a form (Symfony's CsrfExtension)
     env.add_function(
-        TwigFunction::typed("csrf_token", move |token_id: String| {
-            current("csrf_token", |request| {
-                sessions.csrf_token(request.session(), &token_id)
-            })
-        })
-        .params(["token_id"]),
+        TwigFunction::typed(
+            "csrf_token",
+            move |call: &mut Call<'_>, token_id: String| {
+                let request = AppVariable::of(&call.context(), "csrf_token")?;
+                Ok::<_, PhpError>(sessions.csrf_token(request.session(), &token_id))
+            },
+        )
+        .params(["token_id"])
+        .needs_context(),
     )?;
 
     // message|trans(arguments = [], domain = null, locale = null) (Symfony's TranslationExtension); the `Call`
@@ -131,7 +105,7 @@ pub fn register(env: &Environment, sessions: Arc<Sessions>) -> twig::Result<()> 
              locale: Option<String>| {
                 let locale = match locale {
                     Some(locale) => locale,
-                    None => current("trans", |request| request.locale.to_owned())?,
+                    None => AppVariable::of(&call.context(), "trans")?.locale.to_owned(),
                 };
                 translate(&locale, &id, &arguments, call.diagnostics())
             },
@@ -140,7 +114,8 @@ pub fn register(env: &Environment, sessions: Arc<Sessions>) -> twig::Result<()> 
             CallableParameter::optional("arguments", ConstantValue::Array(Vec::new())),
             CallableParameter::optional("domain", ConstantValue::Null),
             CallableParameter::optional("locale", ConstantValue::Null),
-        ]),
+        ])
+        .needs_context(),
     )?;
     Ok(())
 }
@@ -389,60 +364,135 @@ fn strtr(text: &str, replacements: &[(String, String)]) -> String {
     out
 }
 
-/// Symfony's `app` variable (`AppVariable`) for one request: `app.user`, `app.request` (`pathInfo`, `method`,
-/// `locale`, `schemeAndHttpHost`, `requestUri`, `query.get(...)`), `app.flashes(types = null)`, `app.debug`,
-/// `app.environment`, `app.locale` and `app.current_route`. An object, so that `app.flashes('success')` calls a
-/// method as in Symfony; reading flashes removes them from the session.
-pub fn app_variable(sessions: &Arc<Sessions>, request: &RequestContext, debug: bool) -> ObjectRef {
-    let user = sessions
-        .user(request.session())
-        .map(|name| context! { userIdentifier => name });
-    let request_object = request_object(request);
-    let flashes = {
-        let sessions = Arc::clone(sessions);
-        let session = request.session().to_owned();
-        move |_: &ObjectRef, args: &[Value], diag: &mut dyn Diagnostics| -> PhpResult<Value> {
-            Ok(match &args[0] {
-                // all flashes, by type
-                Value::Null => group(sessions.take_flashes(&session, None)),
-                // the flashes of these types, by type
-                Value::Array(types) => {
-                    let types = types
-                        .iter()
-                        .map(|(_, kind)| Ok(convert::to_string(kind, diag)?.to_string()))
-                        .collect::<PhpResult<Vec<_>>>()?;
-                    group(sessions.take_flashes(&session, Some(&types)))
-                }
-                // the messages of one type
-                kind => {
-                    let kind = [convert::to_string(kind, diag)?.to_string()];
-                    let messages = sessions.take_flashes(&session, Some(&kind));
-                    Value::from(
-                        messages
-                            .into_iter()
-                            .map(|(_, message)| message)
-                            .collect::<Vec<_>>(),
-                    )
-                }
-            })
-        }
-    };
-    let (locale, route) = (request.locale, request.route);
-    ObjectBuilder::new("App\\AppVariable")
-        .method("getUser", [], move |_, _, _| Ok(user.clone()))
-        .method("getRequest", [], move |_, _, _| Ok(request_object.clone()))
-        .method(
-            "getFlashes",
-            [Param::optional("types", Value::Null)],
-            flashes,
-        )
-        .method("getDebug", [], move |_, _, _| Ok(debug))
-        .method("getEnvironment", [], move |_, _, _| {
-            Ok(if debug { "dev" } else { "prod" })
-        })
-        .method("getLocale", [], move |_, _, _| Ok(locale))
-        .method("getCurrent_route", [], move |_, _, _| Ok(route))
+/// The class of [`AppVariable`]: Symfony's `AppVariable` getters (`app.user` calls `getUser()`, ...).
+static APP_VARIABLE: LazyLock<ClassRef> = LazyLock::new(|| {
+    ClassBuilder::class("App\\AppVariable")
+        .method("getUser")
+        .method("getRequest")
+        .method("getFlashes")
+        .method("getDebug")
+        .method("getEnvironment")
+        .method("getLocale")
+        .method("getCurrent_route")
         .build()
+});
+
+/// Symfony's `app` variable for one request: `app.user`, `app.request` (`pathInfo`, `method`, `locale`,
+/// `schemeAndHttpHost`, `requestUri`, `query.get(...)`), `app.flashes(types = null)`, `app.debug`,
+/// `app.environment`, `app.locale` and `app.current_route`. Reading flashes removes them from the session.
+///
+/// It is a per-render global ([`Site::render`](crate::Site::render)), so it reaches macros too, and the helpers
+/// that need the request find it in their context ([`AppVariable::of`]).
+pub struct AppVariable {
+    request: RequestContext,
+    sessions: Arc<Sessions>,
+    debug: bool,
+}
+
+impl AppVariable {
+    /// The `app` variable of `request`, as a PHP object.
+    pub fn object(sessions: &Arc<Sessions>, request: &RequestContext, debug: bool) -> ObjectRef {
+        ObjectRef::new(AppVariable {
+            request: request.clone(),
+            sessions: Arc::clone(sessions),
+            debug,
+        })
+    }
+
+    /// The request of the `app` variable of a template context.
+    ///
+    /// # Errors
+    ///
+    /// A `LogicException` when the context has no `app` variable (a render through the `Environment` instead of
+    /// the `Site`).
+    pub fn of(context: &Array, helper: &str) -> Result<RequestContext, PhpError> {
+        match context.get_str(b"app") {
+            Some(Value::Object(app)) => app.downcast_ref::<AppVariable>(),
+            _ => None,
+        }
+        .map(|app| app.request.clone())
+        .ok_or_else(|| {
+            PhpError::new(
+                ThrowableClass::LogicException,
+                format!("{helper}() needs the request: render with Site::render."),
+            )
+        })
+    }
+
+    /// `getFlashes($types = null)`: all flashes by type, the flashes of the types of an array by type, or the
+    /// messages of one type.
+    fn flashes(&self, types: &Value, diag: &mut dyn Diagnostics) -> PhpResult<Value> {
+        let session = self.request.session();
+        Ok(match types {
+            Value::Null => group(self.sessions.take_flashes(session, None)),
+            Value::Array(types) => {
+                let types = types
+                    .iter()
+                    .map(|(_, kind)| Ok(convert::to_string(kind, diag)?.to_string()))
+                    .collect::<PhpResult<Vec<_>>>()?;
+                group(self.sessions.take_flashes(session, Some(&types)))
+            }
+            kind => {
+                let kind = [convert::to_string(kind, diag)?.to_string()];
+                let messages = self.sessions.take_flashes(session, Some(&kind));
+                Value::from(
+                    messages
+                        .into_iter()
+                        .map(|(_, message)| message)
+                        .collect::<Vec<_>>(),
+                )
+            }
+        })
+    }
+}
+
+/// `getFlashes($types = null)`; the other getters take no parameter.
+fn flashes_params() -> Vec<Param> {
+    vec![Param::optional("types", Value::Null)]
+}
+
+impl Object for AppVariable {
+    fn class(&self) -> &ClassRef {
+        &APP_VARIABLE
+    }
+
+    fn method_params(&self, method: &str) -> Option<MethodParams> {
+        Some(MethodParams::user(match method {
+            "getflashes" => flashes_params(),
+            _ => Vec::new(),
+        }))
+    }
+
+    fn call(
+        &self,
+        _this: &ObjectRef,
+        method: &str,
+        args: CallArgs,
+        diag: &mut dyn Diagnostics,
+    ) -> PhpResult<Value> {
+        let request = &self.request;
+        Ok(match method {
+            "getuser" => Value::from(
+                self.sessions
+                    .user(request.session())
+                    .map(|name| context! { userIdentifier => name }),
+            ),
+            "getrequest" => Value::Object(request_object(request)),
+            "getflashes" => {
+                let args = args.bind(
+                    "App\\AppVariable::getFlashes",
+                    &flashes_params(),
+                    FunctionKind::User,
+                )?;
+                self.flashes(&args[0], diag)?
+            }
+            "getdebug" => Value::from(self.debug),
+            "getenvironment" => Value::from(if self.debug { "dev" } else { "prod" }),
+            "getlocale" => Value::from(request.locale),
+            "getcurrent_route" => Value::from(request.route),
+            _ => return Err(undefined_method(self.class(), method)),
+        })
+    }
 }
 
 /// Flash messages grouped by type, in the order the types first appear.

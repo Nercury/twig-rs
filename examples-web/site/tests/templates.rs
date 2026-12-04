@@ -277,28 +277,51 @@ fn edited_templates_show_on_the_next_render_with_debug() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Twig runs macros with their arguments and the globals only: the helpers find the request through the scope that
-/// `Site::render` opens, not through the context.
+/// Twig runs macros with their arguments and the globals only: the helpers find the request in the per-render global
+/// `app` that `Site::render` passes, which macros see.
 #[test]
 fn helpers_reach_the_request_inside_macros_and_need_a_site_render() {
     let site = site(Templates::Embedded, true);
-    let req = request(&site, "/guestbook");
-    let page = context! {
-        form => context! { name => "", message => "" },
-        errors => context! { name => "form.required" },
-        entries => Vec::<String>::new(),
+    let page = || {
+        context! {
+            form => context! { name => "", message => "" },
+            errors => context! { name => "form.required" },
+            entries => Vec::<String>::new(),
+        }
     };
+    let req = request(&site, "/guestbook");
     let body = site
-        .render(&req, "pages/guestbook.html.twig", page)
+        .render(&req, "pages/guestbook.html.twig", page())
         .unwrap()
         .body;
     let start = body.find("name=\"_token\" value=\"").unwrap() + "name=\"_token\" value=\"".len();
     let token = body[start..].split('"').next().unwrap();
     assert!(site.is_csrf_token_valid(&req, "guestbook", token), "{body}");
+    // `trans` inside the `input` macro
     assert!(
         body.contains("<span class=\"error\">This value should not be blank.</span>"),
         "{body}"
     );
+
+    // another request on the same environment: its own session and locale, also inside the macros
+    let other = site.begin(RequestInfo {
+        method: "GET",
+        path: "/guestbook",
+        accept_language: Some("lt"),
+        ..Default::default()
+    });
+    let body = site
+        .render(&other, "pages/guestbook.html.twig", page())
+        .unwrap()
+        .body;
+    assert!(
+        body.contains("<span class=\"error\">Ši reikšmė neturi būti tuščia.</span>"),
+        "{body}"
+    );
+    let start = body.find("name=\"_token\" value=\"").unwrap() + "name=\"_token\" value=\"".len();
+    let other_token = body[start..].split('"').next().unwrap();
+    assert!(site.is_csrf_token_valid(&other, "guestbook", other_token));
+    assert!(!site.is_csrf_token_valid(&other, "guestbook", token));
 
     let error = site
         .environment()

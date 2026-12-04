@@ -3,8 +3,8 @@
 //! - [`Site::new`] builds the [`Environment`]: templates from `examples-web/templates` on disk with `auto_reload` in
 //!   debug builds, embedded in the binary in release builds ([`Templates`]); Symfony-style helpers ([`bridge`]).
 //! - [`Site::begin`] turns the parts of an HTTP request the site needs ([`RequestInfo`]) into a [`RequestContext`]:
-//!   the session, the locale, the matched route. [`Site::render`] merges it into the page's context as `app` and
-//!   makes it the current request of the helpers while it renders.
+//!   the session, the locale, the matched route. [`Site::render`] passes it to the render as the per-render global
+//!   `app`, which templates, macros and the helpers read.
 //! - [`Site::render`] and [`Site::render_block`] return a [`Rendered`] page: status, content type (chosen by the
 //!   template name, see [`content_type_for`]) and body, which each framework turns into its response type.
 //! - [`Site::error_page`] renders the 404 and 500 pages; in debug builds a template error shows a development page
@@ -21,7 +21,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use twig::escaper::DefaultStrategy;
-use twig::{Array, ArrayLoader, Environment, EnvironmentOptions, FilesystemLoader, context};
+use twig::{
+    Array, ArrayLoader, Environment, EnvironmentOptions, FilesystemLoader, TemplateWrapper, context,
+};
 
 use crate::data::Guestbook;
 use crate::session::Sessions;
@@ -247,12 +249,19 @@ impl Site {
         }
     }
 
-    /// The context of a render: the request's variables (`app`), then the page's, which win on equal names, as a
-    /// template's own variables shadow globals.
-    pub fn context(&self, request: &RequestContext, page: Array) -> Array {
-        let mut context = context! { app => bridge::app_variable(&self.inner.sessions, request, self.inner.debug) };
-        context.extend(page);
-        context
+    /// The per-render globals of a request: `app` ([`bridge::AppVariable`]). Like the environment's globals they
+    /// reach every template and macro of the render, and the page's variables win on equal names.
+    pub fn globals(&self, request: &RequestContext) -> Array {
+        context! { app => bridge::AppVariable::object(&self.inner.sessions, request, self.inner.debug) }
+    }
+
+    /// The template `name`, with the request's per-render globals.
+    fn load(&self, request: &RequestContext, name: &str) -> twig::Result<TemplateWrapper> {
+        Ok(self
+            .inner
+            .env
+            .load(name)?
+            .with_globals(self.globals(request)))
     }
 
     /// Renders a template by name, with status 200 and the content type of its name.
@@ -266,8 +275,7 @@ impl Site {
         name: &str,
         page: Array,
     ) -> twig::Result<Rendered> {
-        let context = self.context(request, page);
-        let body = bridge::with_request(request, || self.inner.env.render(name, context))?;
+        let body = self.load(request, name)?.render(page)?;
         Ok(Rendered {
             status: 200,
             content_type: content_type_for(name),
@@ -287,9 +295,7 @@ impl Site {
         block: &str,
         page: Array,
     ) -> twig::Result<Rendered> {
-        let template = self.inner.env.load(name)?;
-        let context = self.context(request, page);
-        let body = bridge::with_request(request, || template.render_block(block, context))?;
+        let body = self.load(request, name)?.render_block(block, page)?;
         Ok(Rendered {
             status: 200,
             content_type: content_type_for(name),
