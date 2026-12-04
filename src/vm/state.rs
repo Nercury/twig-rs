@@ -5,7 +5,7 @@ use std::any::Any;
 use std::cell::Cell;
 use std::sync::Arc;
 
-use twig_value::{Diagnostic, Diagnostics, PhpError, ThrowableClass, Value};
+use twig_value::{Array, Diagnostic, Diagnostics, PhpError, ThrowableClass, Value};
 
 use super::exception::{Exception, Trace, TraceFrame};
 use super::frame::FrameVecs;
@@ -40,6 +40,16 @@ pub(crate) struct VmState {
     /// The environment's escaper runtime once a call needed it (`Environment::escaper_runtime()` never changes once
     /// created).
     escaper: Option<Arc<EscaperRuntime>>,
+    /// The globals of this render only ([`TemplateWrapper::with_globals`](crate::TemplateWrapper::with_globals)).
+    render_globals: Option<Box<RenderGlobals>>,
+}
+
+/// The globals a render adds over the environment's, and the merged globals last computed from them.
+struct RenderGlobals {
+    /// The render's own globals.
+    own: Array,
+    /// The environment's globals the last merge was computed from, and the merge.
+    merged: Option<(Array, Array)>,
 }
 
 thread_local! {
@@ -69,6 +79,41 @@ impl VmState {
             arg_pool: Vec::new(),
             frame_pool: Vec::new(),
             escaper: None,
+            render_globals: None,
+        }
+    }
+
+    /// The state of a render that adds `globals` over the environment's globals (none: the environment's only).
+    pub(crate) fn with_globals(env: Environment, globals: Option<&Array>) -> Self {
+        let mut state = VmState::new(env);
+        state.render_globals = globals.map(|own| {
+            Box::new(RenderGlobals {
+                own: own.clone(),
+                merged: None,
+            })
+        });
+        state
+    }
+
+    /// The globals of the render, what Twig's `getGlobals()` gives where the globals are added to a context: the
+    /// environment's globals, with the render's own globals set over them (each as `add_global()` sets a global: an
+    /// existing name keeps its place, a new one comes last). The merge is computed again only when the environment's
+    /// globals change (`add_global()`, `reset_globals()` during the render).
+    pub(crate) fn globals(&mut self) -> Array {
+        let base = self.env.globals();
+        let Some(render) = self.render_globals.as_deref_mut() else {
+            return base;
+        };
+        match &render.merged {
+            Some((from, merged)) if Array::ptr_eq(from, &base) => merged.clone(),
+            _ => {
+                let mut merged = base.clone();
+                for (key, value) in render.own.iter() {
+                    merged.insert(key.clone(), value.clone());
+                }
+                render.merged = Some((base, merged.clone()));
+                merged
+            }
         }
     }
 

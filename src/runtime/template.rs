@@ -408,6 +408,8 @@ pub(crate) fn yield_template(
 pub struct TemplateWrapper {
     env: Environment,
     template: Arc<Template>,
+    /// The globals the renders of this wrapper add over the environment's ([`with_globals`](Self::with_globals)).
+    globals: Option<Array>,
 }
 
 impl std::fmt::Debug for TemplateWrapper {
@@ -420,7 +422,60 @@ impl std::fmt::Debug for TemplateWrapper {
 
 impl TemplateWrapper {
     pub(crate) fn new(env: Environment, template: Arc<Template>) -> Self {
-        TemplateWrapper { env, template }
+        TemplateWrapper {
+            env,
+            template,
+            globals: None,
+        }
+    }
+
+    /// The same template, rendered with `globals` over the environment's globals: per-render globals, for data
+    /// that belongs to one render (the request, the user, the locale, a CSRF token) and must reach everything the
+    /// environment's globals reach, without changing the environment.
+    ///
+    /// Twig adds the globals to the context where a template starts rendering (its body, its parents and blocks,
+    /// an `include`d or embedded template), where a macro starts (a macro sees its arguments and the globals only),
+    /// in a `with` tag and in the block methods of the wrapper; there, the render's globals are the environment's
+    /// globals with `globals` set over them, as [`Environment::add_global`] sets a global (an existing name keeps
+    /// its place and takes the new value, a new name comes last). The context still wins over them, as it wins over
+    /// the environment's globals (`$context + $globals`). The environment and its other renders, also those running
+    /// at the same time on other threads, do not see them.
+    ///
+    /// They are part of this wrapper's renders and of everything those renders run, including template wrappers
+    /// called from templates (`tpl.render()`, `tpl.renderBlock()`); a filter, function or test with `needs_context`
+    /// finds them in its context like the other globals. A render that a Rust callable starts itself
+    /// ([`Environment::render`], [`TemplateWrapper::render`], a [`MacroNamespace`] called from Rust) is a render
+    /// of its own: it has the environment's globals only, unless it is given globals too (the callable can pass on
+    /// what its context holds). Calling `with_globals` again replaces the globals given before.
+    ///
+    /// ```
+    /// use twig::{ArrayLoader, Environment, context};
+    ///
+    /// let env = Environment::new(ArrayLoader::new([
+    ///     ("page", "{% import 'forms' as forms %}{{ site }} {{ forms.hidden() }} {{ user }}"),
+    ///     ("forms", "{% macro hidden() %}<input value=\"{{ token }}\">{% endmacro %}"),
+    /// ]));
+    /// env.add_global("site", "Example")?;
+    /// env.add_global("token", "none")?;
+    /// let page = env.load("page")?;
+    /// // the macro sees only its arguments and the globals: `token` reaches it as a global, not in the context
+    /// let html = page
+    ///     .clone()
+    ///     .with_globals(context! { token => "a1b2", user => "Ana" })
+    ///     .render(context! { user => "Bob" })?;
+    /// assert_eq!(html, "Example <input value=\"a1b2\"> Bob");
+    /// // other renders keep the environment's globals
+    /// assert_eq!(page.render(context! { user => "Bob" })?, "Example <input value=\"none\"> Bob");
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    ///
+    /// [`Environment::add_global`]: crate::Environment::add_global
+    /// [`Environment::render`]: crate::Environment::render
+    /// [`MacroNamespace`]: crate::runtime::MacroNamespace
+    #[must_use]
+    pub fn with_globals(mut self, globals: impl Into<Array>) -> TemplateWrapper {
+        self.globals = Some(globals.into());
+        self
     }
 
     /// The environment the template belongs to.
@@ -543,12 +598,7 @@ impl TemplateWrapper {
     }
 
     fn state(&self) -> VmState {
-        VmState::new(self.env.clone())
-    }
-
-    /// `$context + $this->env->getGlobals()` (the block methods of `TemplateWrapper`).
-    fn with_globals(&self, context: Array) -> Array {
-        twig_value::ops::array_union(&context, &self.env.globals())
+        VmState::with_globals(self.env.clone(), self.globals.as_ref())
     }
 
     /// Renders the template to bytes (PHP strings are bytes). Twig: `TemplateWrapper::render()`.
@@ -676,8 +726,8 @@ impl TemplateWrapper {
     }
 
     fn yield_block_into(&self, name: &str, context: Array, out: &mut Output<'_>) -> Result<()> {
-        let context = self.with_globals(context);
         let mut state = self.state();
+        let context = merge_globals(&mut state, context);
         composition::yield_block(
             &mut state,
             out,
@@ -697,8 +747,8 @@ impl TemplateWrapper {
     ///
     /// The errors of resolving a dynamic parent.
     pub fn has_block(&self, name: &str, context: impl Into<Array>) -> Result<bool> {
-        let context = self.with_globals(context.into());
         let mut state = self.state();
+        let context = merge_globals(&mut state, context.into());
         composition::has_block(
             &mut state,
             &self.template,
@@ -716,8 +766,8 @@ impl TemplateWrapper {
     ///
     /// The errors of resolving a dynamic parent.
     pub fn block_names(&self, context: impl Into<Array>) -> Result<Vec<String>> {
-        let context = self.with_globals(context.into());
         let mut state = self.state();
+        let context = merge_globals(&mut state, context.into());
         let names =
             composition::block_names(&mut state, &self.template, &context, &Blocks::default())
                 .map_err(Exception::into_error)?;
@@ -726,6 +776,12 @@ impl TemplateWrapper {
             .map(|(_, name)| name.to_string_lossy().into_owned())
             .collect())
     }
+}
+
+/// `$this->env->mergeGlobals($context)` (`$context + $this->getGlobals()`, the block methods of `TemplateWrapper`), with
+/// the render's globals.
+fn merge_globals(state: &mut VmState, context: Array) -> Array {
+    twig_value::ops::array_union(&context, &state.globals())
 }
 
 static WRAPPER_CLASS: LazyLock<ClassRef> = LazyLock::new(|| {
@@ -1190,9 +1246,9 @@ impl Object for WrapperObject {
                 let mut values = bind_args("renderBlock", &args, diag)?.into_iter();
                 let name = string_of(values.next());
                 let context = array_of(values.next());
-                let context = wrapper.with_globals(context);
                 let template = Arc::clone(&wrapper.template);
                 let rendered = self.with_state(diag, |state| {
+                    let context = merge_globals(state, context);
                     composition::render_block(
                         state,
                         &mut Output::detached(),
@@ -1209,9 +1265,9 @@ impl Object for WrapperObject {
                 let mut values = bind_args("hasBlock", &args, diag)?.into_iter();
                 let name = string_of(values.next());
                 let context = array_of(values.next());
-                let context = wrapper.with_globals(context);
                 let template = Arc::clone(&wrapper.template);
                 let has = self.with_state(diag, |state| {
+                    let context = merge_globals(state, context);
                     composition::has_block(
                         state,
                         &template,
@@ -1225,9 +1281,9 @@ impl Object for WrapperObject {
             "getblocknames" => {
                 let mut values = bind_args("getBlockNames", &args, diag)?.into_iter();
                 let context = array_of(values.next());
-                let context = wrapper.with_globals(context);
                 let template = Arc::clone(&wrapper.template);
                 let names = self.with_state(diag, |state| {
+                    let context = merge_globals(state, context);
                     composition::block_names(state, &template, &context, &Blocks::default())
                 })?;
                 let mut array = Array::new();

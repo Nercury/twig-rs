@@ -1323,7 +1323,7 @@ fn step_with(
             }
             let context = std::mem::take(&mut frame.context);
             frame.context = ops::array_union(&variables, &context);
-            let globals = state.env.globals();
+            let globals = state.globals();
             frame.context = ops::array_union(&frame.context, &globals);
         }
 

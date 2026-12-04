@@ -867,7 +867,7 @@ fn run_macro(
         None => PhpString::clone(&VARARGS),
     };
     context.insert(ArrayKey::from_string(bucket_name), Value::Array(bucket));
-    let context = twig_value::ops::array_union(&context, &state.env.globals());
+    let context = twig_value::ops::array_union(&context, &state.globals());
     let program = Arc::clone(template.program());
     let mut frame = Frame::new(
         context,

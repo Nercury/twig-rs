@@ -35,7 +35,7 @@ pub(crate) fn yield_template(
     context: Array,
     blocks: &Blocks,
 ) -> Result<(), Exception> {
-    let globals = state.env.globals();
+    let globals = state.globals();
     let context = ops::array_union(&context, &globals);
     let blocks = template.block_table().merge(blocks);
     let program = template.program();
