@@ -206,8 +206,7 @@ Measured on 2026-11-27 against PHP Twig with identical output
   filters 1.02 times slower. Against PHP with OPcache and the tracing JIT: 1.1 to 4.1 times faster, filters 1.21
   times slower.
 
-twig-rs does not set a global allocator. On Windows, hosts that render a lot benefit from a fast one such as
-`mimalloc`.
+On Windows, a fast global allocator such as `mimalloc` helps; twig-rs does not choose one.
 
 ## Layout
 
@@ -231,9 +230,7 @@ PHP decides what is correct. [`research/php-oracle`](research/php-oracle/README.
 in Docker and answers JSON batches (render templates, evaluate PHP, run an upstream fixture). To change template
 behaviour:
 
-1. Reproduce the difference with [`twig-fuzz`](crates/twig-fuzz/src/lib.rs) (`cargo run -p twig-fuzz -- help`):
-   `oracle` runs cases through PHP, `diff` compares them with twig-rs, `drive` does both and minimises the
-   mismatches, `generate` writes random cases.
+1. Reproduce the difference with [`twig-fuzz`](crates/twig-fuzz/src/lib.rs) (`cargo run -p twig-fuzz -- help`).
 2. Port the fix from the upstream sources (Twig 3.31.1, php-src 8.5.13), keeping their algorithm and messages and
    citing them in doc comments ([`reference/conventions.md`](reference/conventions.md)).
 3. Pin the behaviour with oracle-generated vectors, in `tests/vectors/fuzz/`
