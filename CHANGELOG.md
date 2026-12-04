@@ -50,6 +50,12 @@ bug.
   (`Environment::add_runtime_loader()`, `FactoryRuntimeLoader`), `Environment::reset_globals()` and
   `is_template_fresh()`, `SecurityChecker::new()` and its checks, `Sandbox::stream()`/`stream_block()`; in
   twig-value, `RecursiveArrayIterator` and objects of host classes extending `ArrayObject` or `ArrayIterator`.
+- Per-render globals: `TemplateWrapper::with_globals(globals)` renders with `globals` set over the environment's
+  globals, for one render only (`env.load("page")?.with_globals(context! { app => ... }).render(context)`): request
+  data reaches everything the environment's globals reach (the page, its parents and blocks, includes, embeds, macros
+  of any template, arrow functions, `with`, the block methods and `needs_context` callables), the context still wins
+  over them, and neither the environment nor concurrent renders see them. A render that a Rust callable starts
+  itself does not inherit them. Renders without them are unchanged.
 - Typed filters, functions and tests: `TwigFilter::typed()`, `TwigFunction::typed()` and `TwigTest::typed()` make a
   callable of a Rust closure whose parameter types stand for PHP parameter types (`String`, `PhpString`, `i64`, `f64`,
   `bool`, `Array`, `Vec<Value>`, `ObjectRef`, `Value`, `Option<T>`; the `TypedArg` trait) and whose result is a value

@@ -1,10 +1,13 @@
-Templates from Rust: loaded templates, blocks, block chains, macros, attribute access, runtimes.
+Templates from Rust: loaded templates, per-render globals, blocks, block chains, macros, attribute access, runtimes.
 
 Beyond rendering, the host API offers what the public PHP classes of Twig offer:
 
 - **Loaded templates.** [`Environment::load`] and the render methods take a name or a [`TemplateWrapper`] (Twig's
   `string|TemplateWrapper`); a wrapper loaded by another environment is refused with Twig's error
   ([`TemplateWrapper::unwrap`], [`TemplateWrapper::is_owned_by`]).
+- **Per-render globals.** [`TemplateWrapper::with_globals`] renders with globals of that render set over the
+  environment's (the request of a web app): they reach everything the environment's globals reach, macros
+  included, and the context wins over them (see [globals](crate::guide::data#globals)).
 - **Blocks.** A wrapper renders, displays and streams single blocks and lists them; a
   [`BlockChain`](crate::runtime::BlockChain) composes the blocks of several templates and of their parents (Twig 3.31's
   `Twig\BlockChain`, the base of form themes), as in the example below.
@@ -58,4 +61,5 @@ assert_eq!(
 [`TemplateWrapper::is_owned_by`]: crate::TemplateWrapper::is_owned_by
 [`TemplateWrapper::macro_namespace`]: crate::TemplateWrapper::macro_namespace
 [`TemplateWrapper::unwrap`]: crate::TemplateWrapper::unwrap
+[`TemplateWrapper::with_globals`]: crate::TemplateWrapper::with_globals
 [`TemplateWrapper`]: crate::TemplateWrapper

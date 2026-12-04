@@ -279,6 +279,14 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
   runtime loader), `core_settings`, `load_family`, `load_template_index`, `reset_globals`, `is_template_fresh` (the
   executable's modification time stands for the extensions'); `load()` and the render methods take names or wrappers
   (`TemplateRef`).
+- Per-render globals (`TemplateWrapper::with_globals()`): the wrapper carries an optional `Array`; its renders start
+  with `VmState::with_globals()`, and every place Twig adds the globals to a context (`composition::yield_template`,
+  `macros::run_macro`, the `with` tag in `interp`, the block methods of the wrapper and of its template object) asks
+  `VmState::globals()`: the environment's globals, or with an overlay the environment's globals with the overlay's
+  entries `insert`ed (as `add_global()` would set them), cached in the state and computed again only when the
+  environment's globals array changes (`Array::ptr_eq`: `add_global()`/`reset_globals()` during the render). Template
+  wrappers called from a template share the running state (and its overlay); renders started from Rust (callables,
+  `MacroNamespace::call()`, `BlockChain`, the `CoreExtension` helpers) make their own state without one.
 - `TemplateWrapper` as a value: `to_value()` / `from_value()` (`Twig\TemplateWrapper` object with `render`,
   `renderBlock`, `hasBlock`, `getBlockNames`, `getTemplateName`, `getDefaultEscapeStrategy`, `getSourceContext` (a
   `Twig\Source` object: code only when compiled with `debug`); ownership checked against the running

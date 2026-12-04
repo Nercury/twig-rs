@@ -1,4 +1,4 @@
-Template data: contexts, the `context!` macro, conversions of Rust data, serde, globals.
+Template data: contexts, the `context!` macro, conversions of Rust data, serde, globals, per-render globals.
 
 # Contexts
 
@@ -94,8 +94,45 @@ several. HTML that must not be escaped again is passed as [`Markup`] ([`Markup::
 [autoescaping](crate::guide::autoescaping)). Objects with methods are the next page,
 [objects](crate::guide::objects).
 
+Data of one render, such as the request of a web app (its user, locale, CSRF token, Symfony's `app`), belongs in
+per-render globals: [`TemplateWrapper::with_globals`] renders with them set over the environment's globals, for that
+render only. Unlike context variables, they reach macros, which Twig runs with their arguments and the globals only;
+like the environment's globals, they reach every template of the render, and the context wins over them. The
+environment stays shared and unchanged, and concurrent renders on other threads keep their own.
+
+```
+use twig::extension::Call;
+use twig::{ArrayLoader, Environment, TwigFunction, Value, context};
+
+let env = Environment::new(ArrayLoader::new([
+    ("page", "{% import 'forms' as forms %}{{ forms.form() }} {{ locale }}"),
+    ("forms", "{% macro form() %}<input name=\"_token\" value=\"{{ csrf_token() }}\">{% endmacro %}"),
+]));
+env.add_global("locale", "en")?;
+// a helper reading the request from its context: inside the macro, that is the globals
+env.add_function(
+    TwigFunction::typed("csrf_token", |call: &mut Call<'_>| match call.context().get_str(b"session") {
+        Some(Value::String(session)) => format!("token-for-{}", session.to_string_lossy()),
+        _ => "no session".to_owned(),
+    })
+    .needs_context(),
+)?;
+let page = env.load("page")?;
+let html = page.clone().with_globals(context! { session => "s1", locale => "lt" }).render(context! {})?;
+assert_eq!(html, "<input name=\"_token\" value=\"token-for-s1\"> lt");
+// a session in the context does not reach the macro
+assert_eq!(page.render(context! { session => "s1" })?, "<input name=\"_token\" value=\"no session\"> en");
+# Ok::<(), twig::Error>(())
+```
+
+A render that a filter, function or test starts itself (calling [`Environment::render`] from Rust) does not inherit
+the per-render globals of the render that called it: it is a render of its own, and the callable passes on what it
+needs (its context holds the globals when it has `needs_context`). `examples-web/` passes Symfony's `app` this way.
+
 [`Array`]: crate::Array
 [`Environment::add_global`]: crate::Environment::add_global
+[`Environment::render`]: crate::Environment::render
+[`TemplateWrapper::with_globals`]: crate::TemplateWrapper::with_globals
 [`Markup::html`]: crate::Markup::html
 [`Markup`]: crate::Markup
 [`PhpString`]: crate::PhpString
