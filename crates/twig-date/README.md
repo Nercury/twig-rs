@@ -1,16 +1,15 @@
 # twig-date
 
-PHP 8.5.13's `ext/date` layer on [`twig-timelib`](https://crates.io/crates/twig-timelib): `DateTime`,
-`DateTimeImmutable`, `DateTimeZone`, `DateInterval` and `DatePeriod` as objects of the
-[`twig-value`](https://crates.io/crates/twig-value) value model (methods with PHP's argument parsing and verbatim
-errors, comparisons, `var_dump()`, casts, `clone`), and the date functions (`date()`, `mktime()`, `strtotime()`,
-`date_parse()`, `date_create()`, the `timezone_*()` functions, ...). PHP's request globals (the default timezone, the
-last parse errors) and its clock live in a `DateContext` owned by the caller, so a `FixedClock` makes every "now"
-deterministic. Results are checked against PHP with oracle-generated test vectors.
+PHP 8.5.13's `ext/date` on [`twig-timelib`](https://crates.io/crates/twig-timelib): `DateTime`, `DateTimeImmutable`,
+`DateTimeZone`, `DateInterval` and `DatePeriod` as [`twig-value`](https://crates.io/crates/twig-value) objects (PHP's
+argument checks and errors, comparisons, `var_dump()`, casts, `clone`), and the date functions (`date()`, `mktime()`,
+`strtotime()`, `date_parse()`, the `timezone_*()` functions, ...). The default timezone, the last parse errors and the
+clock live in a caller-owned `DateContext`; a `FixedClock` makes "now" deterministic. Results are checked against PHP
+with oracle-generated test vectors.
 
-It is part of [twig-rs](https://github.com/Nercury/twig-rs), a Rust implementation of Twig that renders templates
-exactly like Twig 3.31.1 on PHP 8.5.13: the [`twig`](https://crates.io/crates/twig) crate's `date` and `date_modify`
-filters and `date` function use it, and each environment holds a `DateContext` (`Environment::date_context()`).
+It is part of [twig-rs](https://github.com/Nercury/twig-rs), which renders templates exactly like Twig 3.31.1 on PHP
+8.5.13. The [`twig`](https://crates.io/crates/twig) crate's `date` and `date_modify` filters and `date` function use it;
+each environment holds a `DateContext` (`Environment::date_context()`).
 
 ```rust
 use twig_date::{DateContext, DateObject, FixedClock, TimeZoneObject, classes};
@@ -45,6 +44,6 @@ The [API documentation](https://docs.rs/twig-date) maps the crate's items to PHP
 
 ## Licence
 
-`BSD-3-Clause AND PHP-3.01 AND Zend-2.0`: twig-rs is distributed under the BSD 3-Clause licence; the crate ports
-php-src's `ext/date` code (PHP License 3.01) and `InternalIterator` from the Zend Engine (Zend Engine License 2.00).
-The `LICENSE` and `NOTICE` files that come with the crate hold the details and the licence texts.
+`BSD-3-Clause AND PHP-3.01 AND Zend-2.0`: twig-rs is BSD-3-Clause; the crate ports php-src's `ext/date` (PHP License
+3.01) and `InternalIterator` from the Zend Engine (Zend Engine License 2.00). The `LICENSE` and `NOTICE` files in the
+crate hold the details and licence texts.

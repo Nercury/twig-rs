@@ -1,15 +1,14 @@
 # twig-value
 
-PHP 8.5's value model in Rust: `null`, `bool`, `int`, `float`, byte strings, ordered copy-on-write arrays with PHP's
-key rules, and objects, with PHP's casts, operators, comparisons, float formatting, `var_dump()` and `var_export()`,
-and the PHP builtin functions Twig calls (strings, `sprintf()`, `number_format()`, `round()`, arrays and sorting,
-`json_encode()`, `htmlspecialchars()`, `iconv()`, ...). Results, warnings and error messages are those of PHP 8.5.13
-(64-bit, default ini: `precision=14`, `serialize_precision=-1`), which oracle-generated test vectors check.
+PHP 8.5's value model in Rust: `null`, `bool`, `int`, `float`, byte strings, ordered copy-on-write arrays with PHP's key
+rules, and objects. It has PHP's casts, operators, comparisons, float formatting, `var_dump()` and `var_export()`, and
+the PHP builtins Twig calls (string functions, `sprintf()`, `number_format()`, `round()`, array sorting,
+`json_encode()`, `htmlspecialchars()`, `iconv()`, ...). Results, warnings and messages match PHP 8.5.13 (64-bit,
+`precision=14`, `serialize_precision=-1`), checked by oracle-generated test vectors.
 
-It is the value layer of [twig-rs](https://github.com/Nercury/twig-rs), a Rust implementation of Twig that renders
-templates exactly like Twig 3.31.1 on PHP 8.5.13: template contexts are arrays of this crate's values, and Rust types
-become PHP objects by implementing its `Object` trait. The [`twig`](https://crates.io/crates/twig) crate re-exports it
-as `twig::value`.
+It is the value layer of [twig-rs](https://github.com/Nercury/twig-rs), which renders templates exactly like Twig 3.31.1
+on PHP 8.5.13. Template contexts are arrays of these values, and Rust types become PHP objects by implementing the
+`Object` trait. The [`twig`](https://crates.io/crates/twig) crate re-exports it as `twig::value`.
 
 ```rust
 use twig_value::{Array, Diagnostic, PhpError, Value, compare, convert, dump, ops};
@@ -39,11 +38,10 @@ fn main() -> Result<(), PhpError> {
 }
 ```
 
-The [API documentation](https://docs.rs/twig-value) maps the crate's modules to the PHP behaviour they reproduce.
+The [API documentation](https://docs.rs/twig-value) maps each module to the PHP behaviour it reproduces.
 
 ## Licence
 
-twig-rs is distributed under the BSD 3-Clause licence. This crate also contains code ported from php-src (PHP License
-3.01, Zend Engine License 2.00) and smaller third-party parts under the MIT, ISC, Zlib, Apache-1.0, dtoa and Unicode-3.0
-licences, so its licence is `BSD-3-Clause AND PHP-3.01 AND Zend-2.0 AND MIT AND ISC AND Zlib AND Apache-1.0 AND dtoa
-AND Unicode-3.0`. The `LICENSE` and `NOTICE` files that come with the crate name each part and hold the licence texts.
+`BSD-3-Clause AND PHP-3.01 AND Zend-2.0 AND MIT AND ISC AND Zlib AND Apache-1.0 AND dtoa AND Unicode-3.0`: twig-rs is
+BSD-3-Clause; the crate also ports php-src (PHP License 3.01, Zend Engine License 2.00) and contains smaller third-party
+parts under the other licences. The `LICENSE` and `NOTICE` files in the crate name each part and hold the licence texts.

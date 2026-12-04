@@ -1,15 +1,14 @@
 # twig-pcre
 
-PCRE2 10.44 built exactly as PHP 8.5.13 bundles it (the vendored C sources of `ext/pcre/pcre2lib`, compiled with
-PHP's own configuration: Unicode, newline LF, the JIT), with a port of PHP's `preg_match()` front end: delimiter and
-modifier parsing, the warning texts, the compiled-pattern cache, the backtrack and recursion limits, the JIT stack,
-`preg_last_error()`, `preg_last_error_msg()` and `preg_quote()`. Results, warnings and error codes are checked against
-PHP with oracle-generated test vectors, including the points where the limits are reached. Building needs a C
-compiler; the `jit` feature (on by default) compiles the JIT, as PHP's default build does.
+PCRE2 10.44 built exactly as PHP 8.5.13 bundles it (PHP's vendored C sources and configuration: Unicode, newline LF, the
+JIT), with a port of PHP's `preg_match()` front end: delimiter and modifier parsing, warning texts, the pattern cache,
+backtrack and recursion limits, `preg_last_error()`, `preg_last_error_msg()` and `preg_quote()`. Results, warnings and
+error codes are checked against PHP with oracle-generated test vectors. Building needs a C compiler; the `jit` feature
+(on by default) compiles the JIT, as PHP's default build does.
 
-It is part of [twig-rs](https://github.com/Nercury/twig-rs), a Rust implementation of Twig that renders templates
-exactly like Twig 3.31.1 on PHP 8.5.13: the [`twig`](https://crates.io/crates/twig) crate's `matches` operator uses
-it, with the exact messages Twig builds from PHP's errors.
+It is part of [twig-rs](https://github.com/Nercury/twig-rs), which renders templates exactly like Twig 3.31.1 on PHP
+8.5.13. The [`twig`](https://crates.io/crates/twig) crate's `matches` operator uses it, with the messages Twig builds
+from PHP's errors.
 
 ```rust
 use twig_pcre::{Diagnostic, matches, preg_match};
@@ -31,12 +30,11 @@ fn main() {
 }
 ```
 
-The [API documentation](https://docs.rs/twig-pcre) has the layers of the crate and its few known differences from
-PHP, all outside normal use.
+The [API documentation](https://docs.rs/twig-pcre) describes the crate's layers and its few known differences from PHP,
+all outside normal use.
 
 ## Licence
 
-`BSD-3-Clause AND BSD-2-Clause AND PHP-3.01`: twig-rs, the checks of Twig's `matches` operator and the vendored PCRE2
-are under the BSD 3-Clause licence, PCRE2's JIT compiler sljit under the BSD 2-Clause licence, and the port of PHP's
-`ext/pcre` front end under the PHP License 3.01. The `LICENSE` and `NOTICE` files that come with the crate, and
-`pcre2/LICENCE` for PCRE2 and sljit, hold the details and the licence texts.
+`BSD-3-Clause AND BSD-2-Clause AND PHP-3.01`: twig-rs and the vendored PCRE2 are BSD-3-Clause, PCRE2's JIT compiler
+sljit is BSD-2-Clause, and the port of PHP's `ext/pcre` front end is under the PHP License 3.01. The crate's `LICENSE`
+and `NOTICE` files, and `pcre2/LICENCE`, hold the details and licence texts.

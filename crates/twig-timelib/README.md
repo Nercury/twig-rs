@@ -1,19 +1,16 @@
 # twig-timelib
 
-A pure-Rust port of timelib 2022.17, the date and time library behind PHP 8.5.13's `ext/date`: the `strtotime()`
-scanner and parser, `parse_from_format()` (`DateTime::createFromFormat()`), ISO 8601 durations and periods, the
-normalisation and relative arithmetic of `+1 month` and `last day of next month`, intervals between dates, and time
-zones with PHP's embedded timezonedb 2026.6 (598 entries) and its POSIX TZ rules. Every function mirrors a timelib
-function, keeping its algorithm, evaluation order and messages; the scanners are generated from timelib's own re2c
-sources by re2c's Rust backend. Results are checked against PHP and against the C library.
+A pure-Rust port of timelib 2022.17, the date library of PHP 8.5.13's `ext/date`: the `strtotime()` parser,
+`parse_from_format()` (`DateTime::createFromFormat()`), ISO 8601 durations and periods, relative arithmetic such as `+1
+month` and `last day of next month`, intervals, and time zones with PHP's embedded timezonedb 2026.6. Each function
+mirrors a timelib function, keeping its algorithm and messages; the scanners are generated from timelib's re2c sources.
+Results are checked against PHP and against the C library.
 
-It is part of [twig-rs](https://github.com/Nercury/twig-rs), a Rust implementation of Twig that renders templates
-exactly like Twig 3.31.1 on PHP 8.5.13: [`twig-date`](https://crates.io/crates/twig-date) builds PHP's `DateTime`
-classes on it, for the `date` and `date_modify` filters and the `date` function of the
-[`twig`](https://crates.io/crates/twig) crate.
+It is part of [twig-rs](https://github.com/Nercury/twig-rs), which renders templates exactly like Twig 3.31.1 on PHP
+8.5.13. [`twig-date`](https://crates.io/crates/twig-date) builds PHP's `DateTime` classes on it for the `date` and
+`date_modify` filters and the `date` function of the [`twig`](https://crates.io/crates/twig) crate.
 
-`new DateTime('2021-01-31 +1 month')`, as `php_date_initialize()` computes it: parse, fill the missing fields from
-"now", compute the timestamp and recompute the fields.
+The example computes `new DateTime('2021-01-31 +1 month')` the way `php_date_initialize()` does.
 
 ```rust
 use twig_timelib::parse_date::strtotime;
@@ -44,5 +41,5 @@ The [API documentation](https://docs.rs/twig-timelib) maps each module to its ti
 
 ## Licence
 
-MIT, like timelib itself (Derick Rethans, MongoDB, Inc.): the `LICENSE-timelib` file that comes with the crate holds
-the licence text. The zone data comes from the IANA tz database (public domain).
+`MIT`, like timelib (Derick Rethans, MongoDB, Inc.); the crate's `LICENSE-timelib` file holds the text. The zone data
+comes from the IANA tz database (public domain).
