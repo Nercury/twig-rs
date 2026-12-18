@@ -366,12 +366,23 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
 
 ## Remaining work
 
-1. Non-UTF-8 charsets beyond the single-byte ones in the mbstring functions (`upper`, `length`, `slice`, ...: tables
-   for multi-byte and table-based encodings). iconv's default backend converts the Unicode, single-byte and CJK
-   multi-byte charsets and ISO-2022-JP, -JP-2 and -KR (1,093 of glibc's 1,180 names); the rest (ISO-2022-CN, UTF-7,
-   JIS X 0213, the EBCDIC double-byte codepages, ...) only the `glibc-iconv` feature converts.
-2. Compiled-template caching across processes (optional, roadmap phase 6).
-3. Public API review and publishing (roadmap phase 6).
+1. Compiled-template caching across processes (optional, roadmap phase 6).
+2. Public API review and publishing (roadmap phase 6).
+3. Defects found by research/pure-rust.md (§5), not fixed yet:
+   - three stores that grow without bound in a long-running host: `FilesystemLoader`'s error cache (20 MB after
+     100,000 distinct missing names; a template with data-dependent includes can drive it), compiled string templates
+     (62 MB after 20,000 distinct `render_string` sources; `template_from_string` reaches it from a template), and the
+     notice list under the `Collect` and `Error` policies;
+   - `cargo test` of the packaged `twig` crate does not compile: `src/extension/runtime/strings/mb.rs:826` includes a
+     vector file the package leaves out;
+   - `constant()` strips a leading backslash twice (`misc/constants.rs` and `runtime/constants.rs`), so a name with
+     two of them (`\\DATE_ATOM`) is found where PHP finds none;
+   - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
+
+Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
+...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy
+charset only the four case filters throw today; under a multi-byte one `length`, `slice`, `first`, `last` and `split`
+do too.
 
 ## Tests
 

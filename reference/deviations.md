@@ -48,7 +48,7 @@ does instead, and why. Anything not listed here is expected to match exactly; a 
 | Area | PHP | twig-rs | Why |
 |---|---|---|---|
 | `(*UTF)` without `u` on invalid UTF-8 | Undefined behaviour in C | `false` with `PREG_BAD_UTF8_ERROR` | No UB in Rust |
-| PHP's "known valid UTF-8" string flag | Hidden zend_string flag | Callers pass `SubjectUtf8` explicitly | Only `/u` patterns with `(*NOTEMPTY)` are affected |
+| PHP's "known valid UTF-8" string flag | Hidden zend_string flag, set on the string of an int or float: `{{ 12 matches '/(*NOTEMPTY)x*/u' }}` prints 1 | The engine passes `SubjectUtf8::Auto` (only empty and one-byte ASCII subjects count as flagged) and prints 0 there; `twig-pcre`'s API takes the flag explicitly | Only `/u` patterns with `(*NOTEMPTY)` or `(*NOTEMPTY_ATSTART)` under the JIT are affected |
 | Allocation failures | PHP refuses to start or returns false with an internal error | JIT switched off, or panic | Out-of-memory handling is process specific |
 | Flags ValueError | `$matches` already reset to `[]` | Not expressible with `Err` | API shape |
 | Locale character tables | `setlocale`-dependent tables | Not supported | Twig never calls `setlocale` |

@@ -337,8 +337,8 @@ These are product decisions, not clean-ups: a template that uses one changes out
   `crates/twig-timelib/tools/scanner_rules.re.rs:5,8` and `iso_scanner_rules.re.rs:5,8`; the scanners were not
   regenerated), the unit takes 9 to 15 s, its tests pass, and a clean debug build takes 49.8 s. A host that
   optimises dependencies in its dev profile pays 452 s for the unit today, 333 s of it in LLVM, and 74.5 s after. A
-  profile override in this workspace would not reach hosts. `research/timelib-port/README.md:119` says dependants
-  are unaffected, which is wrong in debug.
+  profile override in this workspace would not reach hosts. `research/timelib-port/README.md` said dependants were
+  unaffected, which is wrong in debug.
 - **Release builds do not gain from that.** LLVM spends about a minute on `scan()` at every optimisation level
   tried, and PCRE2's build script followed by `twig` is on the critical path.
 - **PCRE2's C** costs 15 to 45 s of CPU and, with the scanner fixed, about 19 s of a debug build's wall time, of
@@ -370,18 +370,19 @@ These are product decisions, not clean-ups: a template that uses one changes out
    templates (62 MB after 20,000 distinct `render_string` sources; `template_from_string` reaches it from a
    template), and the notice list under the `Collect` and `Error` policies.
 3. `{{ 12 matches '/(*NOTEMPTY)x*/u' }}` prints 1 in PHP and 0 in twig-rs (PHP flags the string of an int or float
-   as valid UTF-8 and its JIT path then ignores the verb); `reference/deviations.md:51` describes a model the engine
-   does not use.
+   as valid UTF-8 and its JIT path then ignores the verb); `reference/deviations.md` described a model the engine
+   does not use, and now describes this.
 4. `cargo test` of the packaged `twig` crate does not compile: `src/extension/runtime/strings/mb.rs:826` includes a
    vector file the package leaves out.
 5. `constant()` strips a leading backslash twice: a name with two of them (`\\DATE_ATOM`) is found where PHP finds
    none.
 6. The published `twig-value` would ship two C probes, five PHP generators, two PHP includes and a shell script
    from `src/`.
-7. Stale text: the root manifest's comment on what the clean-room converter covers (`Cargo.toml:38`);
-   `plans/product.md` lists the web framework examples as open; the roadmap counts 11 ignored tests for
-   `cargo +stable test --workspace --all-features` where the run has 14; `crates/twig-value/src/math/pow.rs:14`
-   names a `tests/vectors/pow.json` that does not exist.
+
+Items 2, 4, 5 and 6 are listed under "Remaining work" in `plans/engine.md`. Stale text found on the way (the root
+manifest's comment on the clean-room converter, the web framework examples still listed as open, the count of
+ignored tests in the roadmap, comments naming a `pow.json` that became `math.json`, the build cost in
+`research/timelib-port/README.md`) was corrected in the commit after the one that added this note.
 
 ## 6. Open
 

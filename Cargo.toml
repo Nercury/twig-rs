@@ -35,7 +35,8 @@ default = ["serde"]
 # default; `default-features = false` builds twig without serde.
 serde = ["twig-value/serde"]
 # glibc's exact iconv() for every charset (crate twig-iconv, LGPL-2.1-or-later) as the default charset converter of
-# environments, instead of twig-value's clean-room converter for the Unicode charsets, ASCII and ISO-8859-1.
+# environments, instead of twig-value's clean-room converter (1,093 of glibc's 1,180 names: the Unicode charsets,
+# ASCII, the single-byte and CJK multi-byte charsets, ISO-2022-JP, -JP-2 and -KR).
 glibc-iconv = ["dep:twig-iconv"]
 
 [dependencies]

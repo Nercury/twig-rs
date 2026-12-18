@@ -1,12 +1,12 @@
 //! `**` against PHP 8.5.13: the `int ** int` squaring loop and the C library `pow()` (glibc 2.41,
 //! FMA build) bit for bit.
 //!
-//! Regenerate `tests/vectors/pow.json` with the Docker oracle (`research/php-oracle`):
+//! Regenerate `tests/vectors/math.json` with the Docker oracle (`research/php-oracle`):
 //!
 //! ```text
 //! cd crates/twig-value/tests/vectors
 //! MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/t" twig-oracle:3.31.1 \
-//!     php /t/pow.gen.php > pow.json
+//!     php /t/math.gen.php > math.json
 //! ```
 
 mod support;

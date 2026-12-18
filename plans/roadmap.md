@@ -117,16 +117,32 @@ and the PHPUnit parts of the parser and escaper tests; none is ignored. Six roun
 360,000 generated cases across 12 construct families in round 6 (an accepted deviation the callables generator
 reaches, T19). They produced 43 parity fixes (P1–P43), four rows of `reference/deviations.md` (D1–D4) and 4,795
 oracle-recorded regression vectors (`tests/vectors/fuzz` and twig-fuzz's round-0 file; the 9 still marked are D2's, by
-design). `cargo +stable test --workspace --all-features` ignores 11 tests: the two fixture cases skipped by their
-`--CONDITION--`, 5 that need Docker, 3 that need an external vector file and one doctest.
+design). `cargo +stable test --workspace --all-features` ignores 14 tests: the two fixture cases skipped by their
+`--CONDITION--`, 8 that need Docker, 3 that need an external vector file and one doctest.
 
 ### 6. Product
 Plan: [product.md](product.md). Remaining:
 - Release: publishing 0.2.0 needs the owner's go (`cargo publish` of twig and its five required sub-crates in
   dependency order, the CHANGELOG date, the tag); the name and the `master` branch are settled; twig-iconv's
   publication is delayed, which removes twig's `glibc-iconv` feature from the published crate.
-- Licensing: a legal review of `twig-iconv` (PHP-3.01 code inside an LGPL crate); the clean-room iconv converter of
-  the default build could grow.
+- Licensing: `twig-iconv` (PHP-3.01 code inside an LGPL crate) adds 10 of glibc's 1,180 names and 4 direct pairs to
+  the default build and agrees with the clean-room converter on every conversion both make
+  ([pure-rust.md](../research/pure-rust.md) §3.2): deleting it ends the legal question and the publication gate of
+  the release. Growing the clean-room converter has no measured demand.
+- Simplification and a pure-Rust build ([pure-rust.md](../research/pure-rust.md), 2026-12-17: native code, routes
+  to pure Rust, a ledger of exactness that could go, by tier, with the cost of each removal). Order:
+  1. delete `twig-iconv` and twig's `glibc-iconv` feature;
+  2. fix the debug build cost of `twig-timelib`'s generated scanner: `YYSKIP` and `YYLESSTHAN` with wrapping
+     operations in `crates/twig-timelib/tools/scanner_rules.re.rs:5,8` and `iso_scanner_rules.re.rs:5,8`, then
+     `tools/regen_scanner.sh` (Docker); a patched copy took the unit from about 80 s to 9-15 s with its tests passing;
+  3. delete the code nothing reaches (§3.1, about 5,000 lines) once the open question on the sub-crates' role is
+     answered;
+  4. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
+     (§3.6) are worth it;
+  5. forward a `jit` feature of `twig-pcre` through `twig`.
+  Not planned: replacing PCRE2 (only when wasm32 or cross-compiling without a C toolchain is wanted; then a vendored
+  pure-Rust PCRE2 port with Unicode 15.0 tables, §2.1) and removing `stacker` (§2.2). The defects the investigation
+  found are under "Remaining work" in [engine.md](engine.md).
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering
   ranges from 4.7× faster (escaping) to 1.02× slower (filters) than PHP Twig without OPcache, and from 4.1× faster to
   1.21× slower (filters) than PHP with OPcache and the JIT; compiling is 10.3–11.8× faster (the second pass made it
@@ -139,11 +155,20 @@ Plan: [product.md](product.md). Remaining:
   and SipHash maps in the code generator; the list is in the benchmarks README. The SecurityChecker walk P43 added
   costs about 3 ns per element of every wrapped array once the SandboxExtension is registered (PHP walks them too).
 - API ergonomics: a derive macro for `Object` once someone needs one.
-- Engine gaps ([engine.md](engine.md), "Remaining work"): multi-byte and table-based encodings in the mbstring
-  functions, compiled-template caching across processes (optional).
+- Engine gaps ([engine.md](engine.md), "Remaining work"): compiled-template caching across processes (optional),
+  and the defects the simplification research found (unbounded caches, the packaged crate's tests).
 - Fuzzing: the harness's open gaps are in [fuzzing.md](../research/fuzzing.md).
 
 ## Open questions
 
 - Exact policy for messages that embed PHP internals (generated class names, file paths): pick stand-ins per case
   while porting, record them in `reference/deviations.md`.
+- Owner's decisions the simplification needs ([pure-rust.md](../research/pure-rust.md) §6):
+  - Are `twig-value`, `twig-unicode`, `twig-date` and `twig-pcre` toolkits of PHP functions with an API of their own,
+    or the engine's support libraries? Step 3 of the simplification follows from the answer (`twig` re-exports
+    `twig-value` as `twig::value`, so that part changes `twig`'s API either way).
+  - Is wasm32 (the playground) or cross-compiling without a C toolchain a goal?
+  - Must the offsets in PCRE2 compile errors stay exact?
+  - Does differential fuzzing continue after the simplification (each dropped emulation then costs a diff rule)?
+  - Should a template developed on twig-rs also run on PHP (simplifications in the permissive direction)?
+  - Are hosts with a legacy charset in scope for the first release?

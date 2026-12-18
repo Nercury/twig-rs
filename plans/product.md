@@ -17,8 +17,10 @@ Done (research/onboarding.md R3, R5 to R10, 5.5, 5.6, 5.8 and 5.9): the README's
 first template, templates on disk, struct data, links), the `twig::guide` module of doctested pages with a short
 front page and the modules grouped, Twig's documentation linked as the syntax reference, the "what is included",
 migration and editor tooling pages, development settings in the quick start, and the `errors`, `dev_reload`,
-`embedded`, `symfony_shims` and `debug_dump` examples with an index. Open: web framework examples (`examples-web/`),
-a template check helper or command (R11), a playground (R12), an MSRV policy sentence.
+`embedded`, `symfony_shims` and `debug_dump` examples with an index, and the web framework examples (`examples-web/`:
+`axum-minimal`, `axum`, `actix-web`; research/frameworks.md). Open: a template check helper or command (R11), a
+playground (R12; PCRE2's C is the only thing that keeps `twig` from building for wasm32, research/pure-rust.md §2.3),
+an MSRV policy sentence, optionally a Rocket example.
 
 ## Quality
 
@@ -28,6 +30,11 @@ a template check helper or command (R11), a playground (R12), an MSRV policy sen
   passes are done (`research/benchmarks/README.md`: what changed, before/after numbers, the remaining hot spots).
 - No hosted CI for now (owner's decision): the local check list in `reference/conventions.md` (stable, MSRV 1.88,
   all features, docs, `cargo deny check`) replaces it.
+- Build time and size (research/pure-rust.md §4): the debug build of `twig-timelib`'s generated scanner (overflow
+  checks; step 2 of the simplification in the roadmap), `cc`'s `parallel` feature for PCRE2's 28 C files (12 s of a
+  clean debug build), `regex` without its Unicode features (the lexer builds every pattern with `unicode(false)`:
+  472 KB of a release binary), criterion 0.8's `alloca.c` in the dev graph, and the 35 integration test binaries of
+  `twig` (470 s of compile units, 597 MB).
 
 ## Licensing of the default build
 
@@ -38,17 +45,19 @@ clean-room converter (`charset_basic`: the Unicode charsets, ASCII, ISO-8859-1, 
 (218 tables, EBCDIC and ISO 646 included), the CJK multi-byte charsets (SJIS, CP932, EUC-JP, EUC-JP-MS, GBK, GB18030,
 EUC-CN, BIG5, BIG5-HKSCS, EUC-KR, UHC, JOHAB, EUC-TW) and ISO-2022-JP, -JP-2 and -KR, 1,093 of glibc's 1,180 names,
 all learned black-box from the oracle and compared with the Unicode Consortium's and WHATWG's mapping files; other
-charsets throw twig-rs's "not supported" error, a deviation of the default build). Done; open:
+charsets throw twig-rs's "not supported" error, a deviation of the default build). Done.
 
-- a legal review of the combination inside `twig-iconv`: its port of PHP's ext/iconv layer is PHP-3.01 code in an
-  LGPL crate, and the FSF regards the PHP License as incompatible with the GPL family;
-- whether `twig-iconv` is published: its vector tests compile twig-value's test support with `#[path]`, so they only
-  run in the workspace;
-- the clean-room converter could grow further, shrinking the default build's deviation: ISO-2022-CN and
-  ISO-2022-CN-EXT (GB 2312 and the CNS 11643 planes are there, ISO-IR-165 is not), UTF-7 and UTF-7-IMAP, JIS X 0213
-  (EUC-JISX0213, SHIFT_JISX0213, ISO-2022-JP-3), the EBCDIC double-byte codepages (IBM930 to IBM1399, stateful),
-  IBM932 and IBM943, and the charsets with combining prefixes (ISO_6937, T.61, ANSI_X3.110); each needs a model of
-  its own, measured like `multibyte.gen.php` and `iso2022.rs` do.
+`twig-iconv` goes (step 1 of the simplification in the roadmap). Measured in research/pure-rust.md §3.2: it adds 10 of
+glibc's 1,180 names (IBM9448 and aliases, UNICODE, EUC-JISX0213, ISO-2022-JP-3, SHIFT_JISX0213) and 4 direct pairs
+to the default build; both converters give the same results and diagnostics in 30,749,312 conversions over the 245
+converters they share, and the clean-room one passes every `twig-iconv` oracle check it supports. Deleting it ends
+the legal question (its port of PHP's ext/iconv layer is PHP-3.01 code in an LGPL crate, which the FSF regards as
+incompatible) for the tree and every release; commits 6a1f100 to 2a37693, in which `twig-value` held the
+glibc-following converter, are on `origin/master` and stay in the history.
+
+Not planned: growing the clean-room converter (ISO-2022-CN, UTF-7, JIS X 0213, the EBCDIC double-byte codepages,
+IBM932/943, ISO_6937 and its kin). No template, `escape` call or project configuration of 55 public projects uses a
+charset other than UTF-8 outside tests (research/pure-rust.md §3.4).
 
 ## Release
 
@@ -63,6 +72,5 @@ limit. Open:
   (optional) can wait. Then `cargo publish` in dependency order (twig-unicode, twig-timelib, twig-pcre, twig-value,
   twig-date, twig), date the CHANGELOG entry, tag `v0.2.0`, and update the README's status bullet and installation
   section (`twig = "0.2"`) and twig-iconv's crate documentation.
-- twig-iconv's publication (see the licensing section) gates twig's `glibc-iconv` feature: crates.io refuses
-  dependencies that are not published, optional ones included, so without twig-iconv the feature and its optional
-  dependency have to be removed before twig is published.
+- crates.io refuses dependencies that are not published, optional ones included: twig's `glibc-iconv` feature and
+  its optional dependency go with `twig-iconv` (see the licensing section) before twig is published.

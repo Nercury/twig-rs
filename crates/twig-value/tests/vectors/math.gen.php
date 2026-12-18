@@ -1,13 +1,16 @@
 <?php
-// Generates pow.json: PHP `**` (pow_function_base + the C library pow() of glibc 2.41 with FMA).
+// Generates math.json: PHP `**` (pow_function_base + the C library pow() of glibc 2.41 with FMA), floor(),
+// ceil() and fmod().
 //
 //   cd crates/twig-value/tests/vectors
 //   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/t" twig-oracle:3.31.1 \
-//       php /t/pow.gen.php > pow.json
+//       php /t/math.gen.php > math.json
 //
 // ints:   [base, exponent, result] for int ** int; result is an int or {"f": bits}.
 // floats: [x bits, y bits, result bits] for float ** float (big-endian IEEE hex), i.e. C pow(x, y).
 // diags:  [x bits, y bits, [diagnostics]] for the cases that emit diagnostics (0 ** negative).
+// round:  [x bits, floor(x) bits, ceil(x) bits].
+// fmod:   [x bits, y bits, fmod(x, y) bits].
 
 declare(strict_types=0);
 require __DIR__.'/common.inc.php';

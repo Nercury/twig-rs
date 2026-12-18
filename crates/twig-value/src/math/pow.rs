@@ -11,7 +11,7 @@
 //! contracts further `a * b + c` expressions into fused multiply-adds. Which operations are fused was
 //! read from the machine code of `libm.so.6` in `twig-oracle:3.31.1` (the compiled binary, not glibc's
 //! sources), and this port fuses exactly those; each contracted expression is marked "contracted"
-//! below. Validated against PHP `**` by `tests/vectors/pow.json`.
+//! below. Validated against PHP `**` by `tests/vectors/math.json`.
 
 use super::fma;
 use super::pow_data::{

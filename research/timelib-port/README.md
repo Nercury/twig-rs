@@ -116,7 +116,7 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
 | Generated code | `src/parse_date/scanner.rs`: 53,694 lines, 1.93 MB; `src/parse_iso_intervals/scanner.rs`: 1,555 lines. One `loop`/`match` state machine each (Rust has no `goto`), safe Rust, only `panic!("internal lexer error")` in the unreachable default state |
 | Reproducible | re-running `tools/regen_scanner.sh` reproduces both committed `scanner.re`/`scanner.rs` byte for byte |
 | Compiles | yes, stable Rust 1.100, edition 2024, no `unsafe`, clippy clean (the generated functions carry `allow`s; `#[rustfmt::skip]` keeps them byte-identical to the generator output) |
-| Build cost (this machine, crate only, clean) | debug 68 s, release 46 s, dominated by the one 53k-line function; dependants and incremental builds are unaffected |
+| Build cost (this machine, crate only, clean) | debug 68 s, release 46 s, nearly all of it the one 53k-line function. In debug the cost is its 5,895 overflow-checked cursor operations (about 10 s with wrapping ones, [pure-rust.md](../pure-rust.md) §4), and `twig-date` and `twig` wait for the crate's metadata; in release it is LLVM's time on the function. Incremental builds are unaffected |
 | re2c version drift (C vs C) | re2c 4.1's C output of the unchanged `parse_date.re` and the committed re2c 1.0.3 `parse_date.c`, each linked into the C harness, give byte-identical dumps on 2,332,327 lines of the differential corpus (§4.2) |
 | Rust scanner vs C timelib | byte-identical dumps on every differential input (§4.2) |
 
