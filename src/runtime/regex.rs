@@ -33,6 +33,8 @@ mod tests {
     fn reports_the_preg_match_warning() {
         let validator = PcreRegexValidator;
         assert_eq!(validator.validate(b"/^a+$/"), None);
+        // Matched against the empty string: a character of several bytes that may be absent ended the process.
+        assert_eq!(validator.validate("/^é?$/u".as_bytes()), None);
         assert_eq!(
             validator.validate(b"/(/").as_deref(),
             Some("Compilation failed: missing closing parenthesis at offset 1")

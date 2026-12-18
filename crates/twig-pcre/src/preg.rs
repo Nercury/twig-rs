@@ -1274,6 +1274,35 @@ mod tests {
         assert_eq!(p.last_error(), PregError::BacktrackLimit);
     }
 
+    /// On an empty subject PHP 8.5.13 gives 1, 1, 0, 1, 1, 1 for these six patterns, and 1 and 0 for the two calls
+    /// after them (oracle). PCRE2 got the dangling pointer of an empty slice and read unmapped memory where a
+    /// character of several bytes may be absent at the end of the subject.
+    #[test]
+    fn empty_subjects() {
+        let mut p = Pcre::new();
+        for (pattern, expected) in [
+            ("/^é?$/u", 1),
+            ("/é*/u", 1),
+            ("/é+/u", 0),
+            ("/^a?é*$/u", 1),
+            ("/[é]*/u", 1),
+            ("/^€?\\d*$/u", 1),
+        ] {
+            assert_eq!(
+                run(&mut p, pattern.as_bytes(), b""),
+                (Some(expected), vec![]),
+                "{pattern}"
+            );
+        }
+        assert_eq!(run(&mut p, "/é*/u".as_bytes(), b"abc"), (Some(1), vec![]));
+        assert_eq!(
+            run(&mut p, "/^(a|é*)$/u".as_bytes(), b"x"),
+            (Some(0), vec![])
+        );
+        assert_eq!(run(&mut p, b"//", b""), (Some(1), vec![]));
+        assert_eq!(p.twig_matches("/^é?$/u".as_bytes(), b""), Ok(1));
+    }
+
     #[test]
     fn twig_messages() {
         let mut p = Pcre::new();

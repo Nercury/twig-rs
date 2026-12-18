@@ -1842,3 +1842,23 @@ fn debug_templates_keep_the_path_and_the_code_of_their_compilation() {
     assert_eq!(source.code(), b"{{ foo }}");
     assert_eq!(loader.reads(), "index.twig");
 }
+
+/// A constant `matches` pattern is checked against the empty string when the template is parsed, also in a branch that
+/// never runs. A `u` pattern in which a character of several bytes may be absent ended the process there, and at run
+/// time on an empty subject (oracle: `yes|ok|yes|no`).
+#[test]
+fn matches_patterns_with_optional_multibyte_characters() {
+    let env = env(&[(
+        "index",
+        "{{ v matches '/^é?$/u' ? 'yes' : 'no' }}|{% if false %}{{ v matches '/^(a|é*)$/u' }}{% endif %}ok|\
+         {{ w matches '/é*/u' ? 'yes' : 'no' }}|{{ v matches '/é+/u' ? 'yes' : 'no' }}",
+    )]);
+    assert_eq!(
+        env.render(
+            "index",
+            ctx(&[("v", Value::from("")), ("w", Value::from("abc"))])
+        )
+        .unwrap(),
+        "yes|ok|yes|no"
+    );
+}

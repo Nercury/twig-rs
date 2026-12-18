@@ -603,6 +603,22 @@ const COMPILE_STACK: usize = 512 * 1024;
 /// The size of that segment.
 const COMPILE_SEGMENT: usize = 1024 * 1024;
 
+/// What PCRE2 gets in place of the pointer of an empty slice, which dangles (`b"".as_ptr()` is address 1).
+/// `pcre2_match()` subtracts the length of a character from the end of the subject before it compares
+/// (`Feptr <= mb->end_subject - Flength`, PHPSRC/ext/pcre/pcre2lib/pcre2_match.c): from address 1 the
+/// subtraction wraps around, the test passes and `memcmp()` reads unmapped memory. PHP passes the buffer of
+/// its empty string; this is the same, an address inside a real object with room below it.
+static EMPTY: [u8; 16] = [0; 16];
+
+/// The pointer PCRE2 gets for `bytes`: their own, or one into [`EMPTY`] when there are none.
+fn ptr_of(bytes: &[u8]) -> *const u8 {
+    if bytes.is_empty() {
+        EMPTY[8..].as_ptr()
+    } else {
+        bytes.as_ptr()
+    }
+}
+
 impl Code {
     /// `pcre2_compile()` with the given options and compile context (`None`: library defaults), with at
     /// least 512 KiB of stack (on a heap-allocated segment when the caller's stack has less left).
@@ -615,11 +631,7 @@ impl Code {
         let mut erroroffset: usize = 0;
         let ctx = context.map_or(ptr::null_mut(), |c| c.ptr.as_ptr());
         // PCRE2 treats a NULL pattern with length 0 as empty; pass a valid pointer anyway.
-        let pat = if pattern.is_empty() {
-            b"".as_ptr()
-        } else {
-            pattern.as_ptr()
-        };
+        let pat = ptr_of(pattern);
         // SAFETY: `pat` is valid for `pattern.len()` bytes (the length is explicit, NULs allowed); the
         // out-parameters are valid; the context pointer is NULL or valid.
         let code = stacker::maybe_grow(COMPILE_STACK, COMPILE_SEGMENT, || unsafe {
@@ -742,11 +754,7 @@ impl Code {
         match_data: &mut MatchData,
         context: Option<&MatchContext>,
     ) -> c_int {
-        let subj = if subject.is_empty() {
-            b"".as_ptr()
-        } else {
-            subject.as_ptr()
-        };
+        let subj = ptr_of(subject);
         let ctx = context.map_or(ptr::null_mut(), |c| c.ptr.as_ptr());
         // SAFETY: `subj` is valid for `subject.len()` bytes; pcre2_match() checks the offset, the options
         // and (unless NO_UTF_CHECK, see below) UTF validity itself. NO_UTF_CHECK with invalid UTF would be
@@ -795,11 +803,7 @@ impl Code {
                 context,
             );
         }
-        let subj = if subject.is_empty() {
-            b"".as_ptr()
-        } else {
-            subject.as_ptr()
-        };
+        let subj = ptr_of(subject);
         let ctx = context.map_or(ptr::null_mut(), |c| c.ptr.as_ptr());
         // SAFETY: `subj` is valid for `subject.len()` bytes, `start <= len`, and a UTF pattern only gets a
         // valid UTF-8 subject with `start` on a character boundary. pcre2_jit_match() itself returns
