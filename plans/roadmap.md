@@ -140,9 +140,15 @@ Plan: [product.md](product.md). Remaining:
   4. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
      (§3.6) are worth it;
   5. forward a `jit` feature of `twig-pcre` through `twig`.
-  Not planned: replacing PCRE2 (only when wasm32 or cross-compiling without a C toolchain is wanted; then a vendored
-  pure-Rust PCRE2 port with Unicode 15.0 tables, §2.1) and removing `stacker` (§2.2). The defects the investigation
-  found are under "Remaining work" in [engine.md](engine.md).
+  Owner's decision of 2026-12-21, which replaces the earlier "not planned" for PCRE2 and `stacker`: the default
+  build needs no C compiler, and the project keeps one closed list of the places where it is not 1:1 with PHP Twig.
+  There it uses an existing Rust solution, and a porting page says what a template from PHP has to change. On the
+  list so far: `matches` takes the `regex` crate's syntax in place of PCRE2's, and UTF-8 is the only charset (the
+  legacy charset tables leave the default build). `stacker` needs the C toolchain as well (`psm` is assembled by
+  it), so the default build needs another bound on recursion: `corosensei` (inline assembly, no C compiler, no
+  wasm32; deep recursion ran through it in a scratch crate) or a stack budget with counters (§2.2); not chosen. Not
+  planned: a vendored pure-Rust PCRE2 port (39,000 lines to own). Step 5 waits for the open question on a
+  `true-twig` feature. The defects the investigation found are under "Remaining work" in [engine.md](engine.md).
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering
   ranges from 4.7× faster (escaping) to 1.02× slower (filters) than PHP Twig without OPcache, and from 4.1× faster to
   1.21× slower (filters) than PHP with OPcache and the JIT; compiling is 10.3–11.8× faster (the second pass made it
@@ -163,12 +169,15 @@ Plan: [product.md](product.md). Remaining:
 
 - Exact policy for messages that embed PHP internals (generated class names, file paths): pick stand-ins per case
   while porting, record them in `reference/deviations.md`.
-- Owner's decisions the simplification needs ([pure-rust.md](../research/pure-rust.md) §6):
+- Owner's decisions the simplification needs ([pure-rust.md](../research/pure-rust.md) §6). Answered on 2026-12-21
+  (phase 6, "Simplification"): no C compiler in the default build; `matches` in another dialect, so PCRE2's error
+  offsets no longer matter there; legacy charsets are outside the default build. Open:
+  - A `true-twig` feature that keeps the 1:1 components (PCRE2, the legacy charsets, `stacker`): whether to have
+    it, and whether it changes the default behaviour or only makes the components available for an environment to
+    select (a feature that changes what a pattern means is not additive when Cargo unifies features).
   - Are `twig-value`, `twig-unicode`, `twig-date` and `twig-pcre` toolkits of PHP functions with an API of their own,
     or the engine's support libraries? Step 3 of the simplification follows from the answer (`twig` re-exports
     `twig-value` as `twig::value`, so that part changes `twig`'s API either way).
-  - Is wasm32 (the playground) or cross-compiling without a C toolchain a goal?
-  - Must the offsets in PCRE2 compile errors stay exact?
   - Does differential fuzzing continue after the simplification (each dropped emulation then costs a diff rule)?
-  - Should a template developed on twig-rs also run on PHP (simplifications in the permissive direction)?
-  - Are hosts with a legacy charset in scope for the first release?
+  - Should a template developed on twig-rs also run on PHP (simplifications in the permissive direction)? The
+    `matches` dialect already rules it out for patterns.
