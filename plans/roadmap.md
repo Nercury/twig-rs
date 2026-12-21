@@ -122,33 +122,57 @@ design). `cargo +stable test --workspace --all-features` ignores 14 tests: the t
 
 ### 6. Product
 Plan: [product.md](product.md). Remaining:
-- Release: publishing 0.2.0 needs the owner's go (`cargo publish` of twig and its five required sub-crates in
-  dependency order, the CHANGELOG date, the tag); the name and the `master` branch are settled; twig-iconv's
-  publication is delayed, which removes twig's `glibc-iconv` feature from the published crate.
+- Release: publishing 0.2.0 needs the owner's go (`cargo publish` of twig and its five sub-crates in dependency
+  order, the CHANGELOG date, the tag) and comes after steps 3 to 5 of the simplification below; the name and the
+  `master` branch are settled; `twig-pcre` becomes optional but crates.io still wants it published first;
+  `twig-iconv` and twig's `glibc-iconv` feature are deleted.
 - Licensing: `twig-iconv` (PHP-3.01 code inside an LGPL crate) adds 10 of glibc's 1,180 names and 4 direct pairs to
   the default build and agrees with the clean-room converter on every conversion both make
   ([pure-rust.md](../research/pure-rust.md) §3.2): deleting it ends the legal question and the publication gate of
   the release. Growing the clean-room converter has no measured demand.
-- Simplification and a pure-Rust build ([pure-rust.md](../research/pure-rust.md), 2026-12-17: native code, routes
-  to pure Rust, a ledger of exactness that could go, by tier, with the cost of each removal). Order:
+- Simplification and a build without a C compiler ([pure-rust.md](../research/pure-rust.md), 2026-12-17: native
+  code, routes to pure Rust, a ledger of exactness that could go, by tier, with the cost of each removal). Owner's
+  decisions of 2026-12-21, which replace that note's recommendation to keep PCRE2 and `stacker`:
+  - The default build needs no C compiler.
+  - The project keeps one closed list of the places where the default build is not 1:1 with PHP Twig. There it uses
+    an existing Rust solution, and a porting page says what a template that comes from PHP has to change.
+    Everything else stays 1:1 in every build (floats, sorting, rounding, dates, error lines: Rust already).
+  - On the list: `matches` takes the `regex` crate's syntax in place of PCRE2's, and UTF-8 is the only charset.
+    The `/…/flags` form of a pattern stays, so simple patterns port unchanged; a pattern `regex` rejects fails when
+    the template loads. `regex` and not `fancy-regex`: it is a dependency already and matches in linear time, so a
+    sandboxed template cannot stall on a pattern.
+  - A `true-twig` feature keeps the 1:1 components: PCRE2 for `matches` (with it a C compiler is needed) and the
+    legacy charset tables. It switches whole components, never behaviour inside shared code. The feature only
+    compiles the components in and an environment selects them: Cargo unifies features, so a feature that changed
+    what a pattern means would change it for every crate of a build. The fixtures and vectors that use PCRE2 or a
+    legacy charset run in that mode; one test binary can run both.
+  - `stacker` needs the C toolchain too (`psm` is assembled by it). A replacement that needs none is tried as a
+    task of its own; if it holds, it replaces `stacker` in every build and `true-twig` gets no stack component.
+    Candidates: `corosensei` (stack switching in inline assembly, no wasm32; deep recursion ran through it in a
+    scratch crate), else a stack budget with counters (§2.2).
+  - Not planned: a vendored pure-Rust PCRE2 port (39,000 lines to own).
+
+  Order:
   1. delete `twig-iconv` and twig's `glibc-iconv` feature;
-  2. fix the debug build cost of `twig-timelib`'s generated scanner: `YYSKIP` and `YYLESSTHAN` with wrapping
+  2. the trial of a replacement for `stacker` (`twig_value::stack` calls it at two places, `remaining_stack()` and
+     `grow()`; `twig-pcre` calls it around `pcre2_compile()` and `pcre2_jit_compile()`);
+  3. `matches` on the `regex` crate, behind an engine the environment holds (today one call in
+     `src/runtime/core.rs` and the `RegexValidator` of the parse-time check); `twig-pcre` becomes an optional
+     dependency of the `true-twig` feature, which forwards its `jit` feature;
+  4. UTF-8 as the only charset of the default build, the legacy tables behind `true-twig` (the `IconvBackend`
+     trait is the seam);
+  5. the porting page, the list in `reference/deviations.md`, the README's installation line, the CHANGELOG;
+  6. fix the debug build cost of `twig-timelib`'s generated scanner: `YYSKIP` and `YYLESSTHAN` with wrapping
      operations in `crates/twig-timelib/tools/scanner_rules.re.rs:5,8` and `iso_scanner_rules.re.rs:5,8`, then
      `tools/regen_scanner.sh` (Docker); a patched copy took the unit from about 80 s to 9-15 s with its tests passing;
-  3. delete the code nothing reaches (§3.1, about 5,000 lines) once the open question on the sub-crates' role is
+  7. delete the code nothing reaches (§3.1, about 5,000 lines) once the open question on the sub-crates' role is
      answered;
-  4. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
-     (§3.6) are worth it;
-  5. forward a `jit` feature of `twig-pcre` through `twig`.
-  Owner's decision of 2026-12-21, which replaces the earlier "not planned" for PCRE2 and `stacker`: the default
-  build needs no C compiler, and the project keeps one closed list of the places where it is not 1:1 with PHP Twig.
-  There it uses an existing Rust solution, and a porting page says what a template from PHP has to change. On the
-  list so far: `matches` takes the `regex` crate's syntax in place of PCRE2's, and UTF-8 is the only charset (the
-  legacy charset tables leave the default build). `stacker` needs the C toolchain as well (`psm` is assembled by
-  it), so the default build needs another bound on recursion: `corosensei` (inline assembly, no C compiler, no
-  wasm32; deep recursion ran through it in a scratch crate) or a stack budget with counters (§2.2); not chosen. Not
-  planned: a vendored pure-Rust PCRE2 port (39,000 lines to own). Step 5 waits for the open question on a
-  `true-twig` feature. The defects the investigation found are under "Remaining work" in [engine.md](engine.md).
+  8. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
+     (§3.6) are worth it.
+
+  Steps 3 to 5 come before 0.2.0 is published: after a release, a change of the dialect of `matches` changes what
+  existing templates mean. The defects the investigation found are under "Remaining work" in
+  [engine.md](engine.md).
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering
   ranges from 4.7× faster (escaping) to 1.02× slower (filters) than PHP Twig without OPcache, and from 4.1× faster to
   1.21× slower (filters) than PHP with OPcache and the JIT; compiling is 10.3–11.8× faster (the second pass made it
@@ -171,12 +195,10 @@ Plan: [product.md](product.md). Remaining:
   while porting, record them in `reference/deviations.md`.
 - Owner's decisions the simplification needs ([pure-rust.md](../research/pure-rust.md) §6). Answered on 2026-12-21
   (phase 6, "Simplification"): no C compiler in the default build; `matches` in another dialect, so PCRE2's error
-  offsets no longer matter there; legacy charsets are outside the default build. Open:
-  - A `true-twig` feature that keeps the 1:1 components (PCRE2, the legacy charsets, `stacker`): whether to have
-    it, and whether it changes the default behaviour or only makes the components available for an environment to
-    select (a feature that changes what a pattern means is not additive when Cargo unifies features).
+  offsets no longer matter there; legacy charsets are outside the default build; the 1:1 components stay behind a
+  `true-twig` feature. Open:
   - Are `twig-value`, `twig-unicode`, `twig-date` and `twig-pcre` toolkits of PHP functions with an API of their own,
-    or the engine's support libraries? Step 3 of the simplification follows from the answer (`twig` re-exports
+    or the engine's support libraries? Step 7 of the simplification follows from the answer (`twig` re-exports
     `twig-value` as `twig::value`, so that part changes `twig`'s API either way).
   - Does differential fuzzing continue after the simplification (each dropped emulation then costs a diff rule)?
   - Should a template developed on twig-rs also run on PHP (simplifications in the permissive direction)? The

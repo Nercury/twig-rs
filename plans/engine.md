@@ -378,6 +378,14 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
    - `constant()` strips a leading backslash twice (`misc/constants.rs` and `runtime/constants.rs`), so a name with
      two of them (`\\DATE_ATOM`) is found where PHP finds none;
    - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
+4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21), in this order:
+   - a replacement for `stacker` in `twig_value::stack` (it is called at two places, `remaining_stack()` and
+     `grow()`) and around `pcre2_compile()` and `pcre2_jit_compile()` in `twig-pcre`, tried first;
+   - the regex engine of `matches` as something the environment holds: the `regex` crate by default, PCRE2 with the
+     `true-twig` feature. Today the operator calls `twig_pcre::matches` directly (`src/runtime/core.rs`) and only
+     the parse-time check is pluggable (`extension::RegexValidator`). The delimiter and modifier front end
+     (`twig-pcre`'s `preg.rs`, safe Rust) is needed by both engines;
+   - UTF-8 as the only charset of the default build, the legacy tables with `true-twig`, behind `IconvBackend`.
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

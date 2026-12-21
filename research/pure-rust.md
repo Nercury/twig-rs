@@ -386,6 +386,11 @@ ignored tests in the roadmap, comments naming a `pow.json` that became `math.jso
 
 ## 6. Open
 
+The owner decided on 2026-12-21, against the recommendations of 2.1 and 2.2: no C compiler in the default build,
+`matches` on the `regex` crate's syntax, UTF-8 as the only charset, PCRE2 and the legacy charsets kept behind a
+`true-twig` feature, and a replacement for `stacker` to be tried. The plan is in `plans/roadmap.md`, phase 6. The
+questions as they stood:
+
 Decisions the numbers do not make:
 
 - Are `twig-value`, `twig-unicode`, `twig-date` and `twig-pcre` toolkits with an API of their own, or the engine's
