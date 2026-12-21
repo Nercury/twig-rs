@@ -33,16 +33,21 @@ only, and the date settings (default timezone, clock) belong to the environment.
 
 No template, template data or host data can overflow the thread's stack (an overflow would abort the process):
 the parser, the node visitors, the code generator, the template calls of the virtual machine and the algorithms
-over nested values grow their stack as they need, onto segments allocated on the heap when less than 256 KiB of
-the current stack is left ([`value::stack`]). Rendering works on any thread, the 1 MiB main thread of Windows and
-the 2 MiB threads of Rust and of async runtimes included. Recursion is bounded by limits instead: the nesting of
-templates (10,000 levels, see [`parser::DEFAULT_MAX_NESTING_LEVEL`]), the nesting of template calls
-([`EnvironmentOptions::max_depth`], 200 by default, the renders a host callable starts from inside a render
-included; raising it costs memory only, up to about 4 KiB per level in release builds and 10 KiB in debug builds),
-and, where PHP stops with an error of its own, the depths at which
-PHP does (a comparison reaching the 34,662nd level of nested arrays throws `Maximum call stack size reached during
-comparison`). Filters, functions, tests and object methods of the host run with at least 200 KiB of stack; one
-that needs more can call [`value::stack::ensure_stack`].
+over nested values run on stack segments of 1 MiB allocated on the heap, and move to the next segment when less
+than 256 KiB of the current one is left ([`value::stack`]). A thread keeps the segment it used last. Rendering
+works on any thread, whatever the size of its stack: the engine uses a few kilobytes of it. Recursion is bounded
+by limits instead: the nesting of templates (10,000 levels, see [`parser::DEFAULT_MAX_NESTING_LEVEL`]), the
+nesting of template calls ([`EnvironmentOptions::max_depth`], 200 by default, the renders a host callable starts
+from inside a render included; raising it costs memory only, up to about 4 KiB per level in release builds and
+10 KiB in debug builds), and, where PHP stops with an error of its own, the depths at which PHP does (a comparison
+reaching the 34,662nd level of nested arrays throws `Maximum call stack size reached during comparison`). Filters,
+functions, tests and object methods of the host run with at least 200 KiB of stack; one that needs more can call
+[`value::stack::ensure_stack`].
+
+The segments need stack switching, which the engine has on x86-64 and x86 (Unix and Windows) and, on Unix, on 64-bit
+ARM, 32-bit ARM (not on Apple's systems), RISC-V and LoongArch64. On any other target (wasm32, Windows on ARM, PowerPC,
+s390x, MIPS) everything runs on the thread's own stack and deep nesting can overflow it: do not render untrusted
+templates or data there.
 
 [`EnvironmentOptions::max_depth`]: crate::EnvironmentOptions::max_depth
 [`Environment`]: crate::Environment

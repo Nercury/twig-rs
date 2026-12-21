@@ -133,16 +133,20 @@ A Rust stack overflow aborts the process, so no recursion whose depth comes from
 run out of stack (`research/stack.md` has the cost of each recursion per level and the measurements behind the
 limits):
 
-- `twig_value::stack::ensure_sufficient_stack(f)` runs `f` in place while the thread's stack has at least 256 KiB
-  left (a probe of a local's address against the stack range cached per thread: a fraction of a nanosecond), else on a
-  new 1 MiB segment allocated on the heap by `stacker` (a fiber on Windows, `mmap` elsewhere), released when `f`
-  returns; `ensure_stack(red_zone, f)` asks for more. The engine checks with `crate::stack::ensure_sufficient_stack`,
-  whose cache (`KnownStack`) is a thread-local of the engine's crate: reading another crate's thread-local is a call
-  (about 5 ns on Windows), reading the crate's own a few instructions. Every cache that has checked is forgotten while
-  a segment runs and restored after it (a cache that checks for the first time on a segment is forgotten when the
-  segment is freed). The code between two checks takes at most about 12 KiB in debug
-  builds (a level of nested `for` tags in the parser); PCRE2's compiler (up to 384 KiB) checks for 512 KiB in
-  `twig-pcre`.
+- `twig_value::stack::ensure_sufficient_stack(f)` runs `f` in place on a stack segment that has at least 256 KiB left
+  (a probe of a local's address against the segment's range cached per thread: a fraction of a nanosecond), else on a
+  1 MiB segment of its own, allocated on the heap; `ensure_stack(red_zone, f)` asks for more. Only a segment counts as
+  stack with room, because std cannot tell how much of a thread's own stack is left: the first check on a thread's own
+  stack moves to a segment (about 25 ns: a thread keeps the segment it used last) and what it calls runs there. The
+  `corosensei` crate allocates the segments and switches to them in inline assembly, so no C compiler or assembler
+  runs at build time (`stacker`, which it replaced on 2026-12-21, needs one for `psm`); where it has no stack
+  switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) every level runs on the thread's stack without a bound. The
+  engine checks with `crate::stack::ensure_sufficient_stack`, whose cache (`KnownStack`) is a thread-local of the
+  engine's crate: reading another crate's thread-local is a call (about 5 ns on Windows), reading the crate's own a
+  few instructions. A cache stays true while the segment's memory exists; every cache that has checked is forgotten
+  when a segment is freed (a second segment coming back to a thread that keeps one, a bigger one, the thread's end).
+  The code between two checks takes at most about 12 KiB in debug builds (a level of nested `for` tags in the parser);
+  PCRE2's compiler (up to 384 KiB) runs on a 1 MiB segment of `twig-pcre`'s own.
 - Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
   recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator (`expr()`,
   `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
@@ -378,14 +382,17 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
    - `constant()` strips a leading backslash twice (`misc/constants.rs` and `runtime/constants.rs`), so a name with
      two of them (`\\DATE_ATOM`) is found where PHP finds none;
    - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
-4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21), in this order:
-   - a replacement for `stacker` in `twig_value::stack` (it is called at two places, `remaining_stack()` and
-     `grow()`) and around `pcre2_compile()` and `pcre2_jit_compile()` in `twig-pcre`, tried first;
+4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21; the stack segments no longer
+   need one, see "Native stack"), in this order:
    - the regex engine of `matches` as something the environment holds: the `regex` crate by default, PCRE2 with the
      `true-twig` feature. Today the operator calls `twig_pcre::matches` directly (`src/runtime/core.rs`) and only
      the parse-time check is pluggable (`extension::RegexValidator`). The delimiter and modifier front end
      (`twig-pcre`'s `preg.rs`, safe Rust) is needed by both engines;
-   - UTF-8 as the only charset of the default build, the legacy tables with `true-twig`, behind `IconvBackend`.
+   - UTF-8 as the only charset of the default build, the legacy tables with `true-twig`, behind `IconvBackend`;
+   - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
+     where every level runs on the thread's stack today: counters, or an error where a check site can return one
+     (research/pure-rust.md §2.2). `twig-pcre`'s own segment for `pcre2_compile()` can go when the engine calls it
+     under `ensure_stack()`.
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

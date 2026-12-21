@@ -6,18 +6,19 @@
 use twig_value::stack::{KnownStack, RED_ZONE, ensure_stack_in, has_room_in};
 
 thread_local! {
-    /// What the engine's checks know about the thread's stack.
+    /// What the engine's checks know about the stack the thread runs on.
     static KNOWN: KnownStack = const { KnownStack::new() };
 }
 
-/// Runs `f` with at least [`RED_ZONE`] bytes of stack, on a heap-allocated segment when the thread's stack has less
-/// left ([`twig_value::stack::ensure_sufficient_stack`]).
+/// Runs `f` with at least [`RED_ZONE`] bytes of stack: in place on a stack segment that has that much left, else on
+/// a segment of its own ([`twig_value::stack::ensure_sufficient_stack`]).
 #[inline(always)]
 pub(crate) fn ensure_sufficient_stack<R>(f: impl FnOnce() -> R) -> R {
     ensure_stack_in(&KNOWN, RED_ZONE, f)
 }
 
-/// Whether the thread's stack has at least [`RED_ZONE`] bytes left (no segment is allocated).
+/// Whether the thread runs on a stack segment with at least [`RED_ZONE`] bytes left (no segment is allocated; on a
+/// thread's own stack it does not).
 #[inline(always)]
 pub(crate) fn has_room() -> bool {
     has_room_in(&KNOWN, RED_ZONE)

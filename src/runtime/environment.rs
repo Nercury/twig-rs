@@ -1621,23 +1621,27 @@ impl Environment {
 
     /// The lexing, parsing and code generation of [`compile_source`](Self::compile_source).
     fn compile_module(&self, source: &Source) -> Result<Arc<Program>> {
-        let mut deprecations = EnvDeprecations(self);
-        let parse = read(&self.inner.parse);
-        let module = parse.parse_template(source, &mut deprecations)?;
-        // `enum_exists()` while compiling `enum()`/`enum_cases()`: the classes the environment knows
-        let env = self.clone();
-        let enums: EnumResolver = Arc::new(move |name| find_enum(&env, name));
-        let options = CompileOptions {
-            strict_variables: self.is_strict_variables(),
-            sandboxed: parse
-                .extensions()
-                .has_extension("Twig\\Extension\\SandboxExtension"),
-            debug: self.is_debug(),
-            enums: Some(enums),
-        };
-        let file = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
-        lltl::compile(&module, &options, file, &mut deprecations)
-            .map_err(|error| compile_source_error(error, source))
+        // one stack segment for the parser, the node visitors, the code generator and the drop of the syntax tree:
+        // each of them would move to it by itself, a few dozen times for a template
+        crate::stack::ensure_sufficient_stack(|| {
+            let mut deprecations = EnvDeprecations(self);
+            let parse = read(&self.inner.parse);
+            let module = parse.parse_template(source, &mut deprecations)?;
+            // `enum_exists()` while compiling `enum()`/`enum_cases()`: the classes the environment knows
+            let env = self.clone();
+            let enums: EnumResolver = Arc::new(move |name| find_enum(&env, name));
+            let options = CompileOptions {
+                strict_variables: self.is_strict_variables(),
+                sandboxed: parse
+                    .extensions()
+                    .has_extension("Twig\\Extension\\SandboxExtension"),
+                debug: self.is_debug(),
+                enums: Some(enums),
+            };
+            let file = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+            lltl::compile(&module, &options, file, &mut deprecations)
+                .map_err(|error| compile_source_error(error, source))
+        })
     }
 
     /// Renders a template (a name or a wrapper, see [`load`](Self::load)) to a string. Twig:

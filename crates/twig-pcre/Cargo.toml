@@ -28,9 +28,10 @@ default = ["jit"]
 ## the interpreter, whose backtrack/recursion limit behaviour differs from PHP's JIT-enabled build.
 jit = []
 
-[dependencies]
-# A heap-allocated stack segment for pcre2_compile() and pcre2_jit_compile() when the caller's stack runs low.
-stacker.workspace = true
+# A heap-allocated stack segment for pcre2_compile() and pcre2_jit_compile(), on the targets corosensei switches
+# stacks on (the condition of `pcre2::on_compile_stack`).
+[target.'cfg(all(any(unix, windows), any(target_arch = "x86_64", target_arch = "x86", all(target_arch = "aarch64", not(windows)), all(target_arch = "arm", not(windows), not(target_vendor = "apple")), target_arch = "riscv64", target_arch = "riscv32", target_arch = "loongarch64")))'.dependencies]
+corosensei.workspace = true
 
 [build-dependencies]
 cc.workspace = true

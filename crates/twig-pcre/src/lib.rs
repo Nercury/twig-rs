@@ -55,9 +55,10 @@
 //! `pcre2_match()` keeps its backtracking frames on the heap and the JIT runs on its own stack, but
 //! `pcre2_compile()` and `pcre2_jit_compile()` recurse on the machine stack, bounded by
 //! `PARENS_NEST_LIMIT` (250). The deepest valid pattern needs between 256 KiB and 384 KiB of stack
-//! (measured on Windows x64); `tests/threads.rs` checks that 512 KiB is enough. When the caller's
-//! stack has less than 512 KiB left, both run on a stack segment allocated on the heap (the `stacker`
-//! crate), so a pattern compiles on any thread.
+//! (measured on Windows x64); `tests/threads.rs` checks that 512 KiB is enough. Both run on a stack
+//! segment of 1 MiB allocated on the heap, which the thread keeps (the `corosensei` crate switches to
+//! it), so a pattern compiles on any thread; on a target that crate cannot switch stacks on they run
+//! on the caller's stack.
 //!
 //! The vendored C sources are unchanged; `pcre2_printint.c` (not compiled by PHP) is left out.
 //! `pcre2/LICENCE` holds the PCRE2 (BSD-3-Clause) and sljit (BSD-2-Clause) licences.

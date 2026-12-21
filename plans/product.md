@@ -23,8 +23,9 @@ migration and editor tooling pages, development settings in the quick start, and
 Twig (what the default build does differently and what to change: the syntax of `matches` patterns, UTF-8 as the
 only charset; the page is the closed list of roadmap phase 6), a template check helper or command (R11), a
 playground (R12; PCRE2's C is what keeps `twig` from building for wasm32 today, research/pure-rust.md §2.3; once it
-leaves the default build, wasm32 still needs a bound on recursion that does not switch stacks and a clock, because
-three `SystemTime::now()` calls panic there), an MSRV policy sentence, optionally a Rocket example.
+leaves the default build, wasm32 still needs a bound on recursion, because the stack segments cannot be switched to
+there, and a clock, because three `SystemTime::now()` calls panic there), an MSRV policy sentence, optionally a
+Rocket example.
 
 ## Quality
 
@@ -65,7 +66,7 @@ charset other than UTF-8 outside tests (research/pure-rust.md §3.4).
 
 Owner's decision of 2026-12-21: UTF-8 is the only charset of the default build. The clean-room converter's legacy
 tables (218 single-byte codepages, the CJK multi-byte charsets, ISO-2022) stay, compiled in by the `true-twig`
-feature and selected by an environment (roadmap phase 6, step 4).
+feature and selected by an environment (roadmap phase 6, "Simplification").
 
 ## Release
 
@@ -82,8 +83,8 @@ limit. Open:
   section (`twig = "0.2"`) and twig-iconv's crate documentation.
 - crates.io refuses dependencies that are not published, optional ones included: twig's `glibc-iconv` feature and
   its optional dependency go with `twig-iconv` (see the licensing section) before twig is published.
-- Before publishing: steps 3 to 5 of the simplification in the roadmap (`matches` on the `regex` crate, UTF-8 as the
+- Before publishing: steps 2 to 4 of the simplification in the roadmap (`matches` on the `regex` crate, UTF-8 as the
   only charset, PCRE2 and the legacy charsets behind the `true-twig` feature, the porting page). A change of the
   dialect of `matches` after a release changes what existing templates mean. `twig-pcre` is then an optional
-  dependency and is still published before `twig`. The README's "needs a C compiler" line goes when PCRE2 and
-  `stacker` have left the default build.
+  dependency and is still published before `twig`. The README's "needs a C compiler" line goes when PCRE2 has left
+  the default build (`stacker`, the other reason for it, is replaced).

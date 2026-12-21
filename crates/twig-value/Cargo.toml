@@ -32,8 +32,6 @@ serde = ["dep:serde"]
 indexmap.workspace = true
 foldhash.workspace = true
 memchr.workspace = true
-# The heap-allocated stack segments of deep recursions (`stack`).
-stacker.workspace = true
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 # The copy-on-write tables of arrays (an `Arc` without weak references: an unshared table is told by a load).
 triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
@@ -43,6 +41,11 @@ serde = { version = "1", optional = true }
 [dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+# The heap-allocated stack segments of deep recursions (`stack`), on the targets corosensei switches stacks on (the
+# condition of `stack::segment`).
+[target.'cfg(all(any(unix, windows), any(target_arch = "x86_64", target_arch = "x86", all(target_arch = "aarch64", not(windows)), all(target_arch = "arm", not(windows), not(target_vendor = "apple")), target_arch = "riscv64", target_arch = "riscv32", target_arch = "loongarch64")))'.dependencies]
+corosensei.workspace = true
 
 [lints]
 workspace = true

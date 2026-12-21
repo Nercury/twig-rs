@@ -100,20 +100,22 @@ bug.
   merges two contexts with PHP's key normalisation, the last write winning.
 - twig-timelib: `TzInfo::posix_cache`, the DST transitions of a zone's POSIX rules computed once per year (a public
   field, so code building a `TzInfo` with a struct literal adds `posix_cache: Default::default()`).
-- Stack safety: no template, template data or host data overflows the native stack, in debug and release builds, on
-  any thread (the 1 MiB main thread of Windows included). The parser, the node visitors, the code generator, the drop
-  of syntax trees and programs, every template call of the VM (bodies, blocks, macros, includes, arrow functions) and
-  the recursive algorithms over values (comparisons, `var_dump`, `http_build_query`, serde, the drop of objects) grow
-  their stack onto heap-allocated segments when it runs low (`twig_value::stack`, on the `stacker` crate, a new
-  dependency of twig-value and twig-pcre); nested arrays are freed in a loop when the stack runs low; PCRE2 compiles
-  patterns on a segment when less than 512 KiB is left. So do the sandbox's check of printed values (arrays and
-  `Traversable`s nested by templates or the host), the iterators `filter` returns for a `Traversable`, nested
-  `__toString()` calls, chained loaders and the check of nested `embed` tags; nested arrays sharing their tables,
-  lineages of templates, nested block chains, chained loaders and chains of previous errors (`twig::Error`,
-  `PhpError`, also cloned) are freed without recursing. `tests/stack.rs` and `tests/stack_runtime.rs` run deep cases
-  on 1 MiB threads;
-  `research/stack.md` has the stack each recursion takes per level and the cost of the checks (none measurable when
-  rendering, compiling 2-3% slower).
+- Stack safety: no template, template data or host data overflows the native stack, in debug and release builds, on any
+  thread, whatever the size of its stack. The parser, the node visitors, the code generator, the drop of syntax trees
+  and programs, every template call of the VM (bodies, blocks, macros, includes, arrow functions), the recursive
+  algorithms over values (comparisons, `var_dump`, `http_build_query`, serde, the drop of objects), the sandbox's check
+  of printed values (arrays and `Traversable`s nested by templates or the host), the iterators `filter` returns for a
+  `Traversable`, nested `__toString()` calls, chained loaders and the check of nested `embed` tags run on stack segments
+  of 1 MiB allocated on the heap, and move to the next segment when less than 256 KiB of the current one is left
+  (`twig_value::stack`). A thread keeps the segment it used last, so the first check of a render moves there in about 25
+  nanoseconds. The segments come from the `corosensei` crate, a new dependency of twig-value and twig-pcre, which
+  switches stacks in inline assembly: no C compiler or assembler is needed for it. Where it has no stack switching
+  (wasm32, Windows on ARM, PowerPC, s390x, MIPS) everything runs on the thread's own stack and deep nesting can overflow
+  it. PCRE2 compiles patterns on a segment of its own. Nested arrays are freed in a loop where the stack is not known to
+  have room; nested arrays sharing their tables, lineages of templates, nested block chains, chained loaders and chains
+  of previous errors (`twig::Error`, `PhpError`, also cloned) are freed without recursing. `tests/stack.rs` and
+  `tests/stack_runtime.rs` run deep cases on 1 MiB threads; `research/stack.md` has the stack each recursion takes per
+  level and the cost of the checks.
 - Time and memory linear in the size of a template wherever PHP's are: appending to and looking up the children of
   syntax tree containers, block, trait and template tables, embedded templates and loaded template instances are
   constant-time; the code generator compiles the argument nodes of calls (variadic ones included) instead of copies

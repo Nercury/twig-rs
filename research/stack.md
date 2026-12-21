@@ -118,6 +118,78 @@ gets back about half of the difference. The rest is not attributed: the code aro
 drops, the nesting count of the parser) or its layout. Fewer checks gave nothing measurable: what they save is below
 what these runs resolve.
 
+## Segments without a C compiler (2026-12-21)
+
+Until 2026-12-21 the segments came from the `stacker` crate, which the sections above measured. It needs a C
+toolchain at build time: `psm`, its stack switching, is an assembly file per architecture assembled by MASM or the C
+compiler driver, and `stacker` itself compiles a five-line C file on Windows. The owner wants a default build without
+a C compiler (`plans/roadmap.md`, phase 6), so `twig_value::stack` and `twig-pcre` now take their segments from
+`corosensei` 0.3.4 (`on_stack()`: stack switching in inline assembly, MIT OR Apache-2.0, Rust 1.59; its build script
+probes rustc on ARM and compiles nothing). The lock file lost `stacker`, `psm`, `ar_archive_writer` and `object` and
+gained `corosensei`, `scopeguard` and, on Windows, `windows-sys` 0.59 with its import library crates. `cc` is left
+in the graph for `twig-pcre` alone.
+
+What changed in the design:
+
+- `stacker` asked the operating system for the bounds of a thread's stack. Std cannot, and asking is foreign
+  function calls (`pthread_getattr_np()`, `GetCurrentThreadStackLimits()`), which the workspace forbids outside
+  `twig-pcre`. So only a segment counts as stack with room: the first check on a thread's own stack moves to a
+  segment and what it calls runs there. A level takes the stack measured above; where it runs differs.
+- A thread keeps the segment it used last (`stacker` allocated one each time it grew: 7.5 to 11.3 µs). A switch to
+  the kept segment and back takes 21 to 27 ns (the difference of the `identical()` row below).
+- A check tells the stack it runs on by its addresses, so the caches (`KnownStack`) are no longer saved and
+  restored around a segment; they are forgotten when a segment's memory is freed. A stack that someone else switched
+  to is not taken for a segment (a test runs 4 MiB of recursion from a foreign stack of 64 KiB).
+- `Environment::compile_source()` enters one segment for the parser, the visitors, the code generator and the drop
+  of the tree, each of which would move to it by itself. Without that the compile of `Hello {{ name }}!` took 220 ns
+  more than with `stacker`; with it, 110 ns.
+- `twig-pcre` compiles every pattern on a 1 MiB segment of its own that the thread keeps, where it checked for
+  512 KiB before: it has no access to `twig-value`'s module.
+
+What ran: the project's whole check list on Windows x64 (MSVC, rustc 1.100; 2,253 tests); every test of the workspace
+with all features on Linux x86_64 (the `rust:1.100-slim-trixie` image); on aarch64 Linux (cross-compiled in that
+image, run under `qemu-aarch64` 10.0) the tests of the module, of `twig-pcre`, `tests/stack.rs` and
+`tests/stack_runtime.rs`. A backtrace taken on a segment reaches `main` and a panic unwinds across the switch (Windows
+x64, debug and release). Compiled only (`cargo check` of `twig-value` with warnings as errors): with segments i686 and
+ARMv7 Linux, RISC-V 64, LoongArch64, macOS on both architectures, 32-bit Windows, FreeBSD and Android; without them
+powerpc64le, s390x, wasm32 and Windows on ARM. On s390x under `qemu-s390x`, which has no segments, `twig-pcre`'s
+vectors pass and the tests that nest deep abort with a stack overflow, as the limits below say.
+
+Cost, old against new, release builds on Windows x64, each binary in a process of its own, five interleaved runs
+pinned to one core, the minimum of each:
+
+| operation | `stacker` | `corosensei` |
+|---|---:|---:|
+| render `Hello {{ name }}!` | 642 ns | 671 ns |
+| render a small `if` with an attribute and a filter | 990 ns | 1,008 ns |
+| render 1,000 prints, 1,000 `set`, a loop over 1,000 items, 1,000 macro calls | 11 to 731 µs | within 0.5% |
+| compile `Hello {{ name }}!` | 6,151 ns | 6,262 ns |
+| compile a small `if`, a `for` | 9.1 and 13.5 µs | within 1.1% |
+| compile 1,000 prints, `set` or macro calls | 1.7 to 2.6 ms | within 1% |
+| host code on its own stack, not pinned: `identical()` of two arrays of three integers | 9.7 ns | 31 ns |
+| host code on its own stack, not pinned: build and drop 1,000 arrays of 8 integers | 344 µs | 352 to 369 µs |
+
+A render pays one switch, about 30 ns; host code that compares, dumps or drops nested values outside a render pays
+one per call, and its arrays are freed in the loop where they were freed recursively. Criterion runs that are not
+pinned differ by tens of percent between processes on this machine (four Zen 5 and eight Zen 5c cores) and show
+nothing.
+
+What it costs besides:
+
+- No stack switching on the targets `corosensei` lacks: wasm32, Windows on ARM (which `stacker` covered through
+  fibers) and PowerPC, s390x, MIPS and SPARC (for which `psm` has assembly; `corosensei` has 64-bit PowerPC, but only
+  with a nightly compiler). There every level runs where it is, on the thread's stack, and nothing bounds a recursion
+  but the limits of the parser and of `max_depth`, which assume growth. No stack counts as having room there, so
+  nested arrays are freed in a loop. A bound that does not switch stacks (counters, `research/pure-rust.md` §2.2)
+  would be needed for these targets.
+- A host callback runs on what is left of a 1 MiB segment, at least 256 KiB, where it had the rest of the thread's
+  stack on a thread with room. The documented guarantee (200 KiB, `ensure_stack()` for more) is unchanged.
+- A thread that has checked keeps 1 MiB of address space, of which the pages it touched stay committed.
+
+The alternative not taken: the same segments with the operating system asked for the thread's bounds, as `stacker`
+does. Everything then runs on the thread's own stack while that has room, as before, for about 60 lines of `unsafe`
+foreign calls per family of operating systems.
+
 ## PHP at the same depths
 
 Measured with the oracle (PHP 8.5.13, 8 MiB stack, `zend.max_allowed_stack_size` detected), each case in its own

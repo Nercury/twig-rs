@@ -109,8 +109,9 @@ regex = "1.13"
 indexmap = "2.14"
 foldhash = "0.2"
 memchr = "2.8"
-# Stack growth for the recursions whose depth templates and their data decide (twig_value::stack); MIT OR Apache-2.0.
-stacker = "0.1.25"
+# The stack segments of the recursions whose depth templates and their data decide (twig_value::stack): it switches
+# stacks in inline assembly, so no C compiler or assembler runs at build time; MIT OR Apache-2.0.
+corosensei = "0.3.4"
 cc = "1"
 libtest-mimic = "0.8"
 serde = { version = "1", features = ["derive"] }

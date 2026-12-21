@@ -203,6 +203,11 @@ units real templates need, an unwinding failure aborts under `panic = "abort"`, 
 per-template sandbox switch unless it is carried over. That is the path of that target only, with `stacker` an
 optional dependency that native builds keep on.
 
+What was done instead, on 2026-12-21: the `corosensei` row of the table, with one change that removes its open
+point. Only a segment counts as stack with room, so nothing has to ask for the bounds of a thread's own stack, and no
+`unsafe` is added. `research/stack.md` ("Segments without a C compiler") has the design, what ran on Windows, Linux
+and aarch64, and the cost: about 30 ns per render.
+
 ### 2.3 What else stands before wasm32
 
 With the C step replaced by stand-in tools, all of `twig` (default features and `glibc-iconv`) type-checks for
@@ -388,8 +393,8 @@ ignored tests in the roadmap, comments naming a `pow.json` that became `math.jso
 
 The owner decided on 2026-12-21, against the recommendations of 2.1 and 2.2: no C compiler in the default build,
 `matches` on the `regex` crate's syntax, UTF-8 as the only charset, PCRE2 and the legacy charsets kept behind a
-`true-twig` feature, and a replacement for `stacker` to be tried. The plan is in `plans/roadmap.md`, phase 6. The
-questions as they stood:
+`true-twig` feature, and `stacker` replaced by a way to grow the stack that needs no C compiler (done, section 2.2).
+The plan is in `plans/roadmap.md`, phase 6. The questions as they stood:
 
 Decisions the numbers do not make:
 
