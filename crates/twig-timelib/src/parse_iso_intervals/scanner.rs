@@ -72,11 +72,11 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
     'yyl: loop {
         match yystate {
             0 => {
-                if s.lim - cursor < 20 {
+                if s.lim.wrapping_sub(cursor) < 20 {
                     return EOI;
                 }
                 yych = s.str[cursor];
-                cursor += 1;
+                cursor = cursor.wrapping_add(1);
                 if yych <= 0x2C {
                     if yych <= 0x0A {
                         if yych <= 0x00 {
@@ -158,7 +158,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 9;
                     continue 'yyl;
                 }
@@ -174,12 +174,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 11;
                     continue 'yyl;
                 }
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 12;
                     continue 'yyl;
                 }
@@ -228,7 +228,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             8 => {
                 yych = s.str[cursor];
                 if (yybm[0+yych as usize] & 128) != 0 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 13;
                     continue 'yyl;
                 }
@@ -242,7 +242,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 14;
                     continue 'yyl;
                 }
@@ -267,12 +267,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 15;
                         continue 'yyl;
                     } else {
                         if yych == 0x44 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 16;
                             continue 'yyl;
                         }
@@ -282,7 +282,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 } else {
                     if yych <= 0x57 {
                         if yych <= 0x4D {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 17;
                             continue 'yyl;
                         }
@@ -290,12 +290,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 18;
                         continue 'yyl;
                     } else {
                         if yych == 0x59 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 19;
                             continue 'yyl;
                         }
@@ -313,7 +313,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 20;
                     continue 'yyl;
                 }
@@ -321,12 +321,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 continue 'yyl;
             }
             13 => {
-                if s.lim - cursor < 1 {
+                if s.lim.wrapping_sub(cursor) < 1 {
                     return EOI;
                 }
                 yych = s.str[cursor];
                 if (yybm[0+yych as usize] & 128) != 0 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 13;
                     continue 'yyl;
                 }
@@ -346,7 +346,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 21;
                     continue 'yyl;
                 }
@@ -361,7 +361,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 22;
                         continue 'yyl;
                     } else {
@@ -369,14 +369,14 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 16;
                         continue 'yyl;
                     }
                 } else {
                     if yych <= 0x57 {
                         if yych <= 0x4D {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 17;
                             continue 'yyl;
                         }
@@ -384,12 +384,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 18;
                         continue 'yyl;
                     } else {
                         if yych == 0x59 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 19;
                             continue 'yyl;
                         }
@@ -401,7 +401,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             16 => {
                 yych = s.str[cursor];
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 12;
                     continue 'yyl;
                 }
@@ -417,12 +417,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 23;
                     continue 'yyl;
                 }
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 12;
                     continue 'yyl;
                 }
@@ -438,12 +438,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 24;
                     continue 'yyl;
                 }
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 12;
                     continue 'yyl;
                 }
@@ -459,12 +459,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 25;
                     continue 'yyl;
                 }
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 12;
                     continue 'yyl;
                 }
@@ -472,7 +472,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 continue 'yyl;
             }
             20 => {
-                if s.lim - cursor < 2 {
+                if s.lim.wrapping_sub(cursor) < 2 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -482,7 +482,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         continue 'yyl;
                     }
                     if yych <= 0x39 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 20;
                         continue 'yyl;
                     }
@@ -490,7 +490,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         yystate = 10;
                         continue 'yyl;
                     }
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 26;
                     continue 'yyl;
                 } else {
@@ -499,12 +499,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 27;
                         continue 'yyl;
                     } else {
                         if yych == 0x53 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 28;
                             continue 'yyl;
                         }
@@ -517,7 +517,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 yych = s.str[cursor];
                 if yych <= 0x2F {
                     if yych == 0x2D {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 29;
                         continue 'yyl;
                     }
@@ -525,12 +525,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 } else {
                     if yych <= 0x30 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 30;
                         continue 'yyl;
                     }
                     if yych <= 0x31 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 31;
                         continue 'yyl;
                     }
@@ -546,12 +546,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 32;
                         continue 'yyl;
                     } else {
                         if yych == 0x44 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 16;
                             continue 'yyl;
                         }
@@ -561,7 +561,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 } else {
                     if yych <= 0x57 {
                         if yych <= 0x4D {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 17;
                             continue 'yyl;
                         }
@@ -569,12 +569,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 18;
                         continue 'yyl;
                     } else {
                         if yych == 0x59 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 19;
                             continue 'yyl;
                         }
@@ -584,7 +584,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 }
             }
             23 => {
-                if s.lim - cursor < 3 {
+                if s.lim.wrapping_sub(cursor) < 3 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -594,7 +594,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         continue 'yyl;
                     }
                     if yych <= 0x39 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 23;
                         continue 'yyl;
                     }
@@ -602,12 +602,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 } else {
                     if yych <= 0x44 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 16;
                         continue 'yyl;
                     }
                     if yych == 0x57 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 18;
                         continue 'yyl;
                     }
@@ -616,7 +616,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 }
             }
             24 => {
-                if s.lim - cursor < 3 {
+                if s.lim.wrapping_sub(cursor) < 3 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -625,12 +625,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 24;
                     continue 'yyl;
                 }
                 if yych == 0x44 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 16;
                     continue 'yyl;
                 }
@@ -638,7 +638,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 continue 'yyl;
             }
             25 => {
-                if s.lim - cursor < 3 {
+                if s.lim.wrapping_sub(cursor) < 3 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -648,7 +648,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         continue 'yyl;
                     }
                     if yych <= 0x39 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 25;
                         continue 'yyl;
                     }
@@ -656,7 +656,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         yystate = 10;
                         continue 'yyl;
                     }
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 16;
                     continue 'yyl;
                 } else {
@@ -665,12 +665,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 17;
                         continue 'yyl;
                     } else {
                         if yych == 0x57 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 18;
                             continue 'yyl;
                         }
@@ -688,7 +688,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 33;
                     continue 'yyl;
                 }
@@ -704,7 +704,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 34;
                     continue 'yyl;
                 }
@@ -722,12 +722,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x30 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 35;
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 36;
                     continue 'yyl;
                 }
@@ -741,7 +741,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 37;
                     continue 'yyl;
                 }
@@ -755,7 +755,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 37;
                     continue 'yyl;
                 }
@@ -765,7 +765,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             32 => {
                 yych = s.str[cursor];
                 if yych == 0x2D {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 38;
                     continue 'yyl;
                 }
@@ -773,7 +773,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 continue 'yyl;
             }
             33 => {
-                if s.lim - cursor < 2 {
+                if s.lim.wrapping_sub(cursor) < 2 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -783,7 +783,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                         continue 'yyl;
                     }
                     if yych <= 0x39 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 33;
                         continue 'yyl;
                     }
@@ -791,12 +791,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 } else {
                     if yych <= 0x4D {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 27;
                         continue 'yyl;
                     }
                     if yych == 0x53 {
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 28;
                         continue 'yyl;
                     }
@@ -805,7 +805,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 }
             }
             34 => {
-                if s.lim - cursor < 1 {
+                if s.lim.wrapping_sub(cursor) < 1 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -814,12 +814,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 34;
                     continue 'yyl;
                 }
                 if yych == 0x53 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 28;
                     continue 'yyl;
                 }
@@ -833,7 +833,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 41;
                     continue 'yyl;
                 }
@@ -847,7 +847,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 41;
                     continue 'yyl;
                 }
@@ -861,17 +861,17 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x30 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 42;
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 43;
                     continue 'yyl;
                 }
                 if yych <= 0x33 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 44;
                     continue 'yyl;
                 }
@@ -885,12 +885,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x30 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 45;
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 46;
                     continue 'yyl;
                 }
@@ -898,7 +898,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 continue 'yyl;
             }
             39 => {
-                if s.lim - cursor < 3 {
+                if s.lim.wrapping_sub(cursor) < 3 {
                     return EOI;
                 }
                 yych = s.str[cursor];
@@ -912,12 +912,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 39;
                         continue 'yyl;
                     } else {
                         if yych == 0x44 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 16;
                             continue 'yyl;
                         }
@@ -927,7 +927,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                 } else {
                     if yych <= 0x57 {
                         if yych <= 0x4D {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 17;
                             continue 'yyl;
                         }
@@ -935,12 +935,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                             yystate = 10;
                             continue 'yyl;
                         }
-                        cursor += 1;
+                        cursor = cursor.wrapping_add(1);
                         yystate = 18;
                         continue 'yyl;
                     } else {
                         if yych == 0x59 {
-                            cursor += 1;
+                            cursor = cursor.wrapping_add(1);
                             yystate = 19;
                             continue 'yyl;
                         }
@@ -952,7 +952,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             41 => {
                 yych = s.str[cursor];
                 if yych == 0x2D {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 47;
                     continue 'yyl;
                 }
@@ -966,7 +966,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 48;
                     continue 'yyl;
                 }
@@ -980,7 +980,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 48;
                     continue 'yyl;
                 }
@@ -994,7 +994,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 48;
                     continue 'yyl;
                 }
@@ -1008,7 +1008,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 49;
                     continue 'yyl;
                 }
@@ -1022,7 +1022,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 49;
                     continue 'yyl;
                 }
@@ -1036,17 +1036,17 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x30 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 50;
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 51;
                     continue 'yyl;
                 }
                 if yych <= 0x33 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 52;
                     continue 'yyl;
                 }
@@ -1056,7 +1056,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             48 => {
                 yych = s.str[cursor];
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 53;
                     continue 'yyl;
                 }
@@ -1066,7 +1066,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             49 => {
                 yych = s.str[cursor];
                 if yych == 0x2D {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 54;
                     continue 'yyl;
                 }
@@ -1080,7 +1080,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 55;
                     continue 'yyl;
                 }
@@ -1094,7 +1094,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 55;
                     continue 'yyl;
                 }
@@ -1108,7 +1108,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 55;
                     continue 'yyl;
                 }
@@ -1122,12 +1122,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 56;
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 57;
                     continue 'yyl;
                 }
@@ -1141,12 +1141,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 58;
                     continue 'yyl;
                 }
                 if yych <= 0x33 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 59;
                     continue 'yyl;
                 }
@@ -1156,7 +1156,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             55 => {
                 yych = s.str[cursor];
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 60;
                     continue 'yyl;
                 }
@@ -1170,7 +1170,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 61;
                     continue 'yyl;
                 }
@@ -1184,7 +1184,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x34 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 61;
                     continue 'yyl;
                 }
@@ -1198,7 +1198,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 62;
                     continue 'yyl;
                 }
@@ -1212,7 +1212,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 62;
                     continue 'yyl;
                 }
@@ -1226,12 +1226,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 63;
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 64;
                     continue 'yyl;
                 }
@@ -1245,7 +1245,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x35 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 65;
                     continue 'yyl;
                 }
@@ -1255,7 +1255,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             62 => {
                 yych = s.str[cursor];
                 if yych == 0x54 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 66;
                     continue 'yyl;
                 }
@@ -1269,7 +1269,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 67;
                     continue 'yyl;
                 }
@@ -1283,7 +1283,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x34 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 67;
                     continue 'yyl;
                 }
@@ -1297,7 +1297,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 68;
                     continue 'yyl;
                 }
@@ -1311,12 +1311,12 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x31 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 69;
                     continue 'yyl;
                 }
                 if yych <= 0x32 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 70;
                     continue 'yyl;
                 }
@@ -1326,7 +1326,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             67 => {
                 yych = s.str[cursor];
                 if yych == 0x3A {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 71;
                     continue 'yyl;
                 }
@@ -1340,7 +1340,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x35 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 72;
                     continue 'yyl;
                 }
@@ -1354,7 +1354,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 73;
                     continue 'yyl;
                 }
@@ -1368,7 +1368,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x34 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 73;
                     continue 'yyl;
                 }
@@ -1382,7 +1382,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x35 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 74;
                     continue 'yyl;
                 }
@@ -1396,7 +1396,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 75;
                     continue 'yyl;
                 }
@@ -1406,7 +1406,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             73 => {
                 yych = s.str[cursor];
                 if yych == 0x3A {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 76;
                     continue 'yyl;
                 }
@@ -1420,7 +1420,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x39 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 77;
                     continue 'yyl;
                 }
@@ -1430,7 +1430,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             75 => {
                 yych = s.str[cursor];
                 if yych == 0x5A {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 78;
                     continue 'yyl;
                 }
@@ -1444,7 +1444,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     continue 'yyl;
                 }
                 if yych <= 0x35 {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 79;
                     continue 'yyl;
                 }
@@ -1454,7 +1454,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
             77 => {
                 yych = s.str[cursor];
                 if yych == 0x3A {
-                    cursor += 1;
+                    cursor = cursor.wrapping_add(1);
                     yystate = 68;
                     continue 'yyl;
                 }
@@ -1496,13 +1496,13 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     yystate = 10;
                     continue 'yyl;
                 }
-                cursor += 1;
+                cursor = cursor.wrapping_add(1);
                 yych = s.str[cursor];
                 if yych != 0x3A {
                     yystate = 10;
                     continue 'yyl;
                 }
-                cursor += 1;
+                cursor = cursor.wrapping_add(1);
                 yych = s.str[cursor];
                 if yych <= 0x2F {
                     yystate = 10;
@@ -1512,7 +1512,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     yystate = 10;
                     continue 'yyl;
                 }
-                cursor += 1;
+                cursor = cursor.wrapping_add(1);
                 yych = s.str[cursor];
                 if yych <= 0x2F {
                     yystate = 10;
@@ -1522,7 +1522,7 @@ pub(crate) fn scan(s: &mut Scanner) -> i32 {
                     yystate = 10;
                     continue 'yyl;
                 }
-                cursor += 1;
+                cursor = cursor.wrapping_add(1);
                 {
 		init!(s, cursor, str, ptr);
 		s.period.y = get_unsigned_nr(&str, &mut ptr, 4) as i64;
