@@ -57,8 +57,6 @@
 //!
 //! - `serde` (default): `twig::to_context` and `twig::to_value` make template data of anything that implements
 //!   serde's `Serialize`.
-//! - `glibc-iconv`: glibc's exact `iconv()` for every charset, through the `twig-iconv` crate, which is licensed
-//!   under the GNU LGPL 2.1 or later ([charsets](guide::whats_included#charsets)).
 //!
 //! Building needs Rust 1.88 or newer and a C compiler (PCRE2 is compiled from the sources PHP bundles). What does
 //! not match PHP, and why, is listed in

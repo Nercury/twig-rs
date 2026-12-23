@@ -2,8 +2,7 @@
 //! tables of `TWIG/tests/Runtime/EscaperRuntimeTest.php` and of `TWIG/tests/FileExtensionEscapingStrategyTest.php`,
 //! and oracle vectors (`tests/vectors/escaper/strategies.json`: `EscaperRuntime::escape()` for single bytes,
 //! characters, invalid UTF-8 and random strings with every strategy and many charsets; `guess()` for template names).
-//! The charset conversions go through the build's default iconv backend (`twig::runtime::default_iconv_backend()`:
-//! glibc's with the `glibc-iconv` feature, the clean-room one otherwise).
+//! The charset conversions go through the default iconv backend (`twig::runtime::default_iconv_backend()`).
 //!
 //! The `Markup`, safe-class and custom-escaper cases of `EscaperRuntimeTest.php` belong to the `escape` filter's
 //! runtime, which is built on these functions.
@@ -370,13 +369,12 @@ fn guesses_strategies_from_file_names() {
 
 // ---- oracle vectors -------------------------------------------------------------------------------------------------
 
-/// Charsets of the vectors whose `iconv()` conversions the build's default backend does not convert (it throws
-/// `iconv(): conversion of charset "X" is not supported by twig-rs`, reference/deviations.md): none, with the
-/// `glibc-iconv` feature and without it (the clean-room converter handles the vectors' Big5, Shift_JIS, EUC-JP and
-/// GB 2312 too; MacRoman is a name glibc does not know).
+/// Charsets of the vectors whose `iconv()` conversions the default backend does not convert (it throws
+/// `iconv(): conversion of charset "X" is not supported by twig-rs`, reference/deviations.md): none (the clean-room
+/// converter handles the vectors' Big5, Shift_JIS, EUC-JP and GB 2312 too; MacRoman is a name glibc does not know).
 const UNSUPPORTED_ICONV_CHARSETS: &[&str] = &[];
 
-/// How many cases of the vectors the build's default backend cannot convert (see
+/// How many cases of the vectors the default backend cannot convert (see
 /// [`UNSUPPORTED_ICONV_CHARSETS`]).
 const UNSUPPORTED_CASES: usize = 0;
 

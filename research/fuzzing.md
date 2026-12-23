@@ -12,7 +12,8 @@ found, what was fixed after them, and what the harness still cannot reach. The t
   errors, formats, sandbox, whitespace, unicode, dynamic and structure. Since round 4 every family gets 15 seeds of
   2,000 cases (30,000 per family, 360,000 in all): `twig-fuzz generate <family> --seed N --count 2000 --out
   <batch.json>`, then `twig-fuzz drive <batch.json> --out <dir> --timeout-ms 15000`, with minimisation on and without
-  `--d2`, on a release build with `--features glibc-iconv` (the unicode family converts glibc's other charsets too).
+  `--d2`, on a release build. (Rounds up to 7 ran with the `glibc-iconv` feature, whose crate has since been deleted: the
+  unicode family's cases with glibc's other charsets now end in the `unsupported-by-twig-rs` deviation.)
 - Seeds used so far: 7001-7005 (round 2), 9001-9010 (round 3), 9201-9215 (round 4), 11001-14015 (round 5),
   15001-18015 (round 6), 19001-22015 (round 7), 25001-25013 (the smoke round of the harness fixes after round 6) and
   23501-23512 (the sample after round 7's fixes; both below). Rounds 5 to 7 gave each group of three families a block

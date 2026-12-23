@@ -12,8 +12,8 @@
 //! `CoreExtension`) runs in the unit tests of `src/extension/runtime/misc`.
 //!
 //! A case marked `pending` depends on work outside the misc callables (named in the marker); it may fail, and is
-//! listed on stderr when it passes. Without the `glibc-iconv` feature, the cases of `ICONV_UNSUPPORTED_IN_THIS_BUILD`
-//! expect the error for a charset the default iconv backend does not convert.
+//! listed on stderr when it passes. The cases of `ICONV_UNSUPPORTED_IN_THIS_BUILD` expect the error for a charset the
+//! default iconv backend does not convert.
 //!
 //! Comparison rules for what twig-rs cannot reproduce (reference/deviations.md): object handles (`#N` in dumps) are
 //! not compared, and PHP's `, called in <file> on line N` suffix of userland `TypeError`s and the ` in <file> on line
@@ -475,13 +475,9 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     }
 }
 
-/// The cases that convert through a charset beyond the default build's iconv backend: without the `glibc-iconv`
-/// feature they must fail with twig-rs's `iconv(): conversion of charset "X" is not supported by twig-rs`
-/// (reference/deviations.md) instead of giving PHP's result; with the feature they must match the oracle.
-#[cfg(not(feature = "glibc-iconv"))]
-const ICONV_UNSUPPORTED_IN_THIS_BUILD: &[&str] = &[];
-/// The cases that convert through a charset beyond this build's iconv backend: none with `glibc-iconv`.
-#[cfg(feature = "glibc-iconv")]
+/// The cases that convert through a charset beyond the default iconv backend: they must fail with twig-rs's
+/// `iconv(): conversion of charset "X" is not supported by twig-rs` (reference/deviations.md) instead of giving PHP's
+/// result. None now.
 const ICONV_UNSUPPORTED_IN_THIS_BUILD: &[&str] = &[];
 
 /// For a case of [`ICONV_UNSUPPORTED_IN_THIS_BUILD`]: why its outcome is wrong, `None` when it failed with the

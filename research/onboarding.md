@@ -551,7 +551,7 @@ data, PHP's output: the oracle reproduces it).
 
 - An MSRV policy sentence (upon and handlebars both state one), for example "raised only in minor releases before
   1.0".
-- A short "Feature flags" section on the docs.rs front page (`serde`, `glibc-iconv` and its licence). Today it sits
+- A short "Feature flags" section on the docs.rs front page (`serde`). Today it sits
   inside the Compatibility section; docs.rs already builds with `serde` (`[package.metadata.docs.rs]`).
 - `Cargo.toml` `include` already ships `examples/**`, so `cargo run --example` works from the published crate's
   sources. Keep it.

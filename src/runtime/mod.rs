@@ -44,8 +44,5 @@ pub use sandbox::{
 };
 pub(crate) use template::{Blocks, TemplateObject};
 pub use template::{Template, TemplateWrapper};
-// The charset converters of `EnvironmentOptions::iconv_backend`: the trait, twig-value's clean-room converter and,
-// with the `glibc-iconv` feature, twig-iconv's glibc one.
-#[cfg(feature = "glibc-iconv")]
-pub use twig_iconv::GlibcIconv;
+// The charset converters of `EnvironmentOptions::iconv_backend`: the trait and twig-value's clean-room converter.
 pub use twig_value::builtins::string::{BasicIconv, IconvBackend};

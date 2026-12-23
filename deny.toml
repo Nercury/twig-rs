@@ -1,6 +1,6 @@
 # cargo-deny configuration (https://embarkstudios.github.io/cargo-deny/). Part of the local check list
 # (reference/conventions.md): `cargo install cargo-deny --locked`, then `cargo deny check` (the graph below includes
-# every feature, so the optional twig-iconv crate behind twig's `glibc-iconv` feature is checked too).
+# every feature).
 
 [graph]
 all-features = true
@@ -29,11 +29,6 @@ allow = [
     "Zend-2.0",
     "Zlib",
     "dtoa",
-]
-# glibc-derived code (the optional twig-iconv crate, see NOTICE entry 18) is accepted there and nowhere else: the
-# default build of twig and twig-value stays permissively licensed.
-exceptions = [
-    { crate = "twig-iconv", allow = ["LGPL-2.1-or-later"] },
 ]
 
 [licenses.private]

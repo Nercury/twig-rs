@@ -3,7 +3,7 @@
 //! fails the run until it is removed from the list; an unlisted trial that fails fails the run. With
 //! `TWIG_FIXTURES_UPDATE=1` every fixture trial passes and the list is rewritten from the trials that ran.
 //!
-//! [`BUILD_KNOWN_FAILURES`] adds the trials that fail only in some builds (the default build's iconv charsets): they
+//! [`BUILD_KNOWN_FAILURES`] adds the trials that fail only in some builds: they
 //! are listed for those builds in the same way, and never written to the file, which stays the same for every build.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,14 +15,8 @@ use super::runner::Outcome;
 /// The environment variable that switches the run to update mode.
 pub const UPDATE_VARIABLE: &str = "TWIG_FIXTURES_UPDATE";
 
-/// The fixture trials that fail in this build only, by build: without the `glibc-iconv` feature, the conversions
-/// through charsets beyond the default iconv backend (reference/deviations.md: the iconv charsets of the default
-/// build; none of the fixtures needs one now). They count as known failures of this build, and the ratchet applies:
-/// once one passes, the run fails until it is removed here.
-#[cfg(not(feature = "glibc-iconv"))]
-pub const BUILD_KNOWN_FAILURES: &[&str] = &[];
-/// The fixture trials that fail in this build only (none with the `glibc-iconv` feature).
-#[cfg(feature = "glibc-iconv")]
+/// The fixture trials that fail in this build only (none now). They count as known failures of this build, and the
+/// ratchet applies: once one passes, the run fails until it is removed here.
 pub const BUILD_KNOWN_FAILURES: &[&str] = &[];
 
 /// Where [`BUILD_KNOWN_FAILURES`] is, for messages.

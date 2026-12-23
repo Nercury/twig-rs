@@ -1,7 +1,7 @@
 //! An environment converts charsets with its iconv backend (`EnvironmentOptions::iconv_backend`, PHP's `iconv()`):
 //! the `convert_encoding` filter, the escaping strategies under a charset other than UTF-8 (through the environment's
 //! escaper runtime), and `reverse`, `shuffle` and `random` under such a charset. A recording backend shows every call;
-//! the default backend follows the `glibc-iconv` feature.
+//! the default backend is the clean-room converter.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -134,13 +134,8 @@ fn the_escaper_runtime_of_an_environment_has_its_backend() {
 }
 
 #[test]
-fn the_default_backend_follows_the_glibc_iconv_feature() {
-    let expected = if cfg!(feature = "glibc-iconv") {
-        "GlibcIconvWithFallback"
-    } else {
-        "BasicIconv"
-    };
-    assert_eq!(format!("{:?}", default_iconv_backend()), expected);
+fn the_default_backend_is_the_clean_room_converter() {
+    assert_eq!(format!("{:?}", default_iconv_backend()), "BasicIconv");
     let env = Environment::new(ArrayLoader::new([
         (
             "index",
@@ -148,66 +143,13 @@ fn the_default_backend_follows_the_glibc_iconv_feature() {
         ),
         ("ebcdic", "{{ 'é'|convert_encoding('IBM930', 'UTF-8') }}"),
     ]));
-    assert_eq!(format!("{:?}", env.iconv_backend()), expected);
-    // é is not in JIS X 0208: glibc's notice, and `false` turned into '' (both backends convert ISO-2022-JP)
+    assert_eq!(format!("{:?}", env.iconv_backend()), "BasicIconv");
+    // é is not in JIS X 0208: glibc's notice, and `false` turned into '' (the backend converts ISO-2022-JP)
     assert_eq!(env.render("index", Array::new()).unwrap(), "");
-    if !cfg!(feature = "glibc-iconv") {
-        // a charset beyond the default backend
-        let error = env.render("ebcdic", Array::new()).unwrap_err().to_string();
-        assert!(
-            error
-                .contains(r#"iconv(): conversion of charset "IBM930" is not supported by twig-rs"#),
-            "{error}"
-        );
-    }
-}
-
-/// With the `glibc-iconv` feature, the default backend converts the charsets twig-iconv does not port (EUC-TW, JOHAB)
-/// with the clean-room converter: the same result and the same diagnostics as `BasicIconv`; a charset neither
-/// converts keeps twig-iconv's error.
-#[cfg(feature = "glibc-iconv")]
-#[test]
-fn the_glibc_backend_falls_back_to_the_clean_room_converter() {
-    use twig::value::Diagnostic;
-    let backend = default_iconv_backend();
-    let cases: [(&[u8], &[u8], &[u8]); 9] = [
-        (b"UTF-8", b"EUC-TW", "中文".as_bytes()),
-        (b"UTF-8", b"EUC-TW//TRANSLIT", "é中".as_bytes()),
-        (b"UTF-8", b"EUC-TW//IGNORE", "é中".as_bytes()),
-        (b"UTF-8", b"EUC-TW", "é".as_bytes()),
-        (b"EUC-TW", b"UTF-8", b"\xc4\xa1\xff"),
-        (b"UTF-8", b"JOHAB", "한글".as_bytes()),
-        (b"JOHAB", b"UTF-8", b"\xd0\x65\x80"),
-        (b"UTF-8", b"CP1361", "한".as_bytes()),
-        (b"EUC-TW", b"JOHAB", b"\xc4\xa1"),
-    ];
-    for (from, to, input) in cases {
-        let (mut ours, mut basic) = (Vec::<Diagnostic>::new(), Vec::<Diagnostic>::new());
-        let result = backend.iconv_bytes(from, to, input, &mut ours);
-        let expected = BasicIconv.iconv_bytes(from, to, input, &mut basic);
-        assert_eq!(
-            format!("{result:?}"),
-            format!("{expected:?}"),
-            "{from:?} > {to:?}"
-        );
-        assert_eq!(
-            format!("{ours:?}"),
-            format!("{basic:?}"),
-            "{from:?} > {to:?}"
-        );
-        assert!(
-            !format!("{result:?}").contains("not supported"),
-            "{result:?}"
-        );
-    }
-    // UTF-7: neither backend converts it, and the error is twig-iconv's
-    let mut diagnostics = Vec::<Diagnostic>::new();
-    let error = backend
-        .iconv_bytes(b"UTF-8", b"UTF-7", b"a", &mut diagnostics)
-        .unwrap_err();
-    assert_eq!(
-        error.message_lossy(),
-        r#"iconv(): conversion of charset "UTF-7" is not supported by twig-rs"#
+    // a charset beyond the default backend
+    let error = env.render("ebcdic", Array::new()).unwrap_err().to_string();
+    assert!(
+        error.contains(r#"iconv(): conversion of charset "IBM930" is not supported by twig-rs"#),
+        "{error}"
     );
-    assert!(diagnostics.is_empty());
 }

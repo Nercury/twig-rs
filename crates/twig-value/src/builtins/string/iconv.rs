@@ -16,9 +16,7 @@
 //!   conversions between GB 2312 and GBK or Big5, which glibc does with modules of their own (reference/deviations.md);
 //!   a name glibc does not know behaves as in PHP (the `Wrong encoding` warning, then `false`). It contains no glibc
 //!   code.
-//! - The `twig-iconv` crate provides `GlibcIconv`, glibc's behaviour for every charset it converts. It follows glibc's
-//!   iconv sources and is therefore licensed under the LGPL (2.1 or later); twig uses it as the default backend with
-//!   its `glibc-iconv` feature.
+//! - A host can implement the trait for the charsets it needs beyond those.
 //!
 //! [`iconv`] and [`iconv_bytes`] are PHP's `iconv()` through the default backend.
 

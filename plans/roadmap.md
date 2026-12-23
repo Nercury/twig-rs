@@ -57,9 +57,7 @@ data, registering extensions) is Rust-native; running inside PHP is out of scope
   timezonedb 2026.6, plus a port of PHP's `DateTime`/`DateTimeZone`/`DateInterval` behaviour.
 - **Unicode** case mapping and properties follow mbstring's tables (Unicode 17.0, generated with the same rules as
   php-src's `ucgendat.php`, without porting LGPL libmbfl code). UTF-8 is fully supported first; other charsets
-  (`charset` option) come later. iconv: a clean-room default in `twig-value` covers the Unicode charsets, ASCII and
-  ISO-8859-1; exact glibc iconv for every other charset is the optional LGPL crate `twig-iconv` (feature
-  `glibc-iconv`).
+  (`charset` option) go through a clean-room `iconv()` in `twig-value`, which covers 1,093 of glibc's 1,180 names.
 - **Floats** format with the recipes in `reference/php/engine-semantics.md` §5. `**` and other libm-dependent
   results use a port of glibc 2.41's FMA `pow` variant (ARM optimized-routines lineage, MIT), the one the oracle runs.
 - **Template-name hashes** (`template_from_string`) use XXH3-128 like PHP's `hash('xxh128')`.
@@ -77,7 +75,6 @@ crates/twig-unicode generated Unicode 17.0 tables + mbstring-compatible case map
 crates/twig-pcre    vendored PCRE2 10.44 (C) + PHP preg pattern parsing and error texts
 crates/twig-timelib timelib port + timezonedb
 crates/twig-date    PHP's ext/date layer (DateTime*, DateTimeZone, DateInterval, date functions) on twig-timelib
-crates/twig-iconv   optional (feature `glibc-iconv`, LGPL-2.1-or-later): exact glibc iconv for every charset
 crates/twig-test-support  dev-only: fixture DATA/CONFIG trees -> values, Rust versions of PHP test classes
 crates/twig-fuzz    dev-only: differential testing against the oracle (generators, runner, diff, minimiser)
 tests/twig/         vendored Twig 3.31.1 fixtures, oracle corpus, harness inputs
@@ -117,19 +114,14 @@ and the PHPUnit parts of the parser and escaper tests; none is ignored. Six roun
 360,000 generated cases across 12 construct families in round 6 (an accepted deviation the callables generator
 reaches, T19). They produced 43 parity fixes (P1–P43), four rows of `reference/deviations.md` (D1–D4) and 4,795
 oracle-recorded regression vectors (`tests/vectors/fuzz` and twig-fuzz's round-0 file; the 9 still marked are D2's, by
-design). `cargo +stable test --workspace --all-features` ignores 14 tests: the two fixture cases skipped by their
+design). `cargo +stable test --workspace --all-features` ignores 13 tests: the two fixture cases skipped by their
 `--CONDITION--`, 8 that need Docker, 3 that need an external vector file and one doctest.
 
 ### 6. Product
 Plan: [product.md](product.md). Remaining:
 - Release: publishing 0.2.0 needs the owner's go (`cargo publish` of twig and its five sub-crates in dependency
-  order, the CHANGELOG date, the tag) and comes after steps 2 to 4 of the simplification below; the name and the
-  `master` branch are settled; `twig-pcre` becomes optional but crates.io still wants it published first;
-  `twig-iconv` and twig's `glibc-iconv` feature are deleted.
-- Licensing: `twig-iconv` (PHP-3.01 code inside an LGPL crate) adds 10 of glibc's 1,180 names and 4 direct pairs to
-  the default build and agrees with the clean-room converter on every conversion both make
-  ([pure-rust.md](../research/pure-rust.md) §3.2): deleting it ends the legal question and the publication gate of
-  the release. Growing the clean-room converter has no measured demand.
+  order, the CHANGELOG date, the tag) and comes after steps 1 to 3 of the simplification below; the name and the
+  `master` branch are settled; `twig-pcre` becomes optional but crates.io still wants it published first.
 - Simplification and a build without a C compiler ([pure-rust.md](../research/pure-rust.md), 2026-12-17: native
   code, routes to pure Rust, a ledger of exactness that could go, by tier, with the cost of each removal). Owner's
   decisions of 2026-12-21, which replace that note's recommendation to keep PCRE2 and `stacker`:
@@ -154,23 +146,22 @@ Plan: [product.md](product.md). Remaining:
   - Not planned: a vendored pure-Rust PCRE2 port (39,000 lines to own).
 
   Order:
-  1. delete `twig-iconv` and twig's `glibc-iconv` feature;
-  2. `matches` on the `regex` crate, behind an engine the environment holds (today one call in
+  1. `matches` on the `regex` crate, behind an engine the environment holds (today one call in
      `src/runtime/core.rs` and the `RegexValidator` of the parse-time check); `twig-pcre` becomes an optional
      dependency of the `true-twig` feature, which forwards its `jit` feature. With that the default build needs no
      C compiler;
-  3. UTF-8 as the only charset of the default build, the legacy tables behind `true-twig` (the `IconvBackend`
+  2. UTF-8 as the only charset of the default build, the legacy tables behind `true-twig` (the `IconvBackend`
      trait is the seam);
-  4. the porting page, the list in `reference/deviations.md`, the README's installation line, the CHANGELOG;
-  5. fix the debug build cost of `twig-timelib`'s generated scanner: `YYSKIP` and `YYLESSTHAN` with wrapping
+  3. the porting page, the list in `reference/deviations.md`, the README's installation line, the CHANGELOG;
+  4. fix the debug build cost of `twig-timelib`'s generated scanner: `YYSKIP` and `YYLESSTHAN` with wrapping
      operations in `crates/twig-timelib/tools/scanner_rules.re.rs:5,8` and `iso_scanner_rules.re.rs:5,8`, then
      `tools/regen_scanner.sh` (Docker); a patched copy took the unit from about 80 s to 9-15 s with its tests passing;
-  6. delete the code nothing reaches (§3.1, about 5,000 lines) once the open question on the sub-crates' role is
+  5. delete the code nothing reaches (§3.1, about 5,000 lines) once the open question on the sub-crates' role is
      answered;
-  7. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
+  6. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the fuzz rule or vector edits it needs
      (§3.6) are worth it.
 
-  Steps 2 to 4 come before 0.2.0 is published: after a release, a change of the dialect of `matches` changes what
+  Steps 1 to 3 come before 0.2.0 is published: after a release, a change of the dialect of `matches` changes what
   existing templates mean. The defects the investigation found are under "Remaining work" in
   [engine.md](engine.md).
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering
@@ -198,7 +189,7 @@ Plan: [product.md](product.md). Remaining:
   offsets no longer matter there; legacy charsets are outside the default build; the 1:1 components stay behind a
   `true-twig` feature. Open:
   - Are `twig-value`, `twig-unicode`, `twig-date` and `twig-pcre` toolkits of PHP functions with an API of their own,
-    or the engine's support libraries? Step 6 of the simplification follows from the answer (`twig` re-exports
+    or the engine's support libraries? Step 5 of the simplification follows from the answer (`twig` re-exports
     `twig-value` as `twig::value`, so that part changes `twig`'s API either way).
   - Does differential fuzzing continue after the simplification (each dropped emulation then costs a diff rule)?
   - Should a template developed on twig-rs also run on PHP (simplifications in the permissive direction)? The

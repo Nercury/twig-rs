@@ -13,14 +13,11 @@
 //! `twig-fuzz replay --update <files or dirs>` removes the markers of the vectors that match now and
 //! nothing else.
 //!
-//! Charset conversions go through the build's default iconv backend. Without twig's `glibc-iconv`
-//! feature, a vector that converts through a charset the clean-room converter does not handle
+//! Charset conversions go through the default iconv backend. A vector that converts through a
+//! charset the clean-room converter does not handle
 //! (ISO-2022-CN, UTF-7, JIS X 0213, the EBCDIC double-byte codepages, ...) ends
 //! in `iconv(): conversion of charset "X" is not supported by twig-rs`, which twig-fuzz's diff
-//! accepts as the `unsupported-by-twig-rs` deviation (reference/deviations.md: the iconv charsets of
-//! the default build). With the feature (`--features glibc-iconv`, or `--all-features` as in the
-//! local check list) those vectors are compared exactly. To replay them with the CLI, build it with
-//! the feature: `cargo run -p twig-fuzz --features twig/glibc-iconv -- replay ...`.
+//! accepts as the `unsupported-by-twig-rs` deviation (reference/deviations.md: the iconv charsets).
 //!
 //! The runner, the diff and the vector format are twig-fuzz's `kit` modules, compiled into this test
 //! with `#[path]` so that the `twig` package needs no dependency on `twig-fuzz` (which depends on

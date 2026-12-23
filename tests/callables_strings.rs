@@ -9,8 +9,8 @@
 //! PHP diagnostics in order. A case with a `twig_rs` field documents a deliberate deviation
 //! (`reference/deviations.md`) and expects that result; PHP source locations in the oracle's messages (`called in
 //! <file> on line <n>`), which twig-rs cannot reproduce, are removed before comparing. The `runtime` topic (custom escapers and safe classes) runs
-//! in the unit tests of `src/extension/runtime/strings/escaper/tests.rs`. Without the `glibc-iconv` feature, the cases
-//! of `ICONV_UNSUPPORTED_IN_THIS_BUILD` expect the error for a charset the default iconv backend does not convert.
+//! in the unit tests of `src/extension/runtime/strings/escaper/tests.rs`. The cases of
+//! `ICONV_UNSUPPORTED_IN_THIS_BUILD` expect the error for a charset the default iconv backend does not convert.
 //!
 //! Twig's `EscaperExtension` registers the `EscaperNodeVisitor`, which also escapes the input of the `pre_escape`
 //! filters (`nl2br`, `spaceless`) when auto-escaping is off.
@@ -438,13 +438,9 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     (!problems.is_empty()).then(|| problems.join("; "))
 }
 
-/// The cases that convert through a charset beyond the default build's iconv backend: without the `glibc-iconv`
-/// feature they must fail with twig-rs's `iconv(): conversion of charset "X" is not supported by twig-rs`
-/// (reference/deviations.md) instead of giving PHP's result; with the feature they must match the oracle.
-#[cfg(not(feature = "glibc-iconv"))]
-const ICONV_UNSUPPORTED_IN_THIS_BUILD: &[&str] = &[];
-/// The cases that convert through a charset beyond this build's iconv backend: none with `glibc-iconv`.
-#[cfg(feature = "glibc-iconv")]
+/// The cases that convert through a charset beyond the default iconv backend: they must fail with twig-rs's
+/// `iconv(): conversion of charset "X" is not supported by twig-rs` (reference/deviations.md) instead of giving PHP's
+/// result. None now.
 const ICONV_UNSUPPORTED_IN_THIS_BUILD: &[&str] = &[];
 
 /// For a case of [`ICONV_UNSUPPORTED_IN_THIS_BUILD`]: why its outcome is wrong, `None` when it failed with the

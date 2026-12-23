@@ -170,7 +170,7 @@ fn main() {
 | PCRE2 (`matches`) | 10.44, as bundled with PHP |
 | timelib, timezonedb (dates) | 2022.17, 2026.6 |
 | Unicode (mbstring case mapping) | 17.0 |
-| iconv (`convert_encoding`, escaping charsets) | glibc 2.41 (see [Charsets](#charsets-and-the-glibc-iconv-feature)) |
+| iconv (`convert_encoding`, escaping charsets) | glibc 2.41 (see [Charsets](#charsets)) |
 
 "The same" means output bytes, error classes and messages with template names and lines, and PHP warnings and
 deprecations. All 500 runnable cases of Twig 3.31.1's integration fixtures pass, and Twig's behaviour-level PHPUnit
@@ -179,22 +179,13 @@ numbers, unseeded randomness, recursion limits, unsupported charsets, host APIs 
 [`reference/deviations.md`](reference/deviations.md); any other difference is a bug. Pinned versions and the oracle
 image: [`reference/target.md`](reference/target.md).
 
-### Charsets and the `glibc-iconv` feature
+### Charsets
 
-By default, charset conversion (the `convert_encoding` filter, escaping with a non-UTF-8 `charset`) matches PHP's
-`iconv()` on glibc for 1,093 of glibc's 1,180 charset names: the UTF and UCS charsets, ASCII, ISO-8859-1, 218 other
-single-byte charsets, the CJK multi-byte charsets and ISO-2022-JP, -JP-2 and -KR. The rest (ISO-2022-CN, UTF-7,
-JIS X 0213, the EBCDIC double-byte codepages, ...) fail with
-`iconv(): conversion of charset "X" is not supported by twig-rs`. The `glibc-iconv` feature adds them through the
-`twig-iconv` crate:
-
-```toml
-twig = { git = "https://github.com/Nercury/twig-rs", features = ["glibc-iconv"] }
-```
-
-**`twig-iconv` is licensed under the GNU LGPL 2.1 or later**, because it follows glibc's sources. A program built
-with the feature contains LGPL code and must meet the LGPL's conditions when distributed. Without the feature, no
-LGPL code is compiled in. A converter can also be set per environment with `EnvironmentOptions::iconv_backend`.
+Charset conversion (the `convert_encoding` filter, escaping with a non-UTF-8 `charset`) matches PHP's `iconv()` on
+glibc for 1,093 of glibc's 1,180 charset names: the UTF and UCS charsets, ASCII, ISO-8859-1, 218 other single-byte
+charsets, the CJK multi-byte charsets and ISO-2022-JP, -JP-2 and -KR. The rest (ISO-2022-CN, UTF-7, JIS X 0213, the
+EBCDIC double-byte codepages, ...) fail with `iconv(): conversion of charset "X" is not supported by twig-rs`. A
+converter can also be set per environment with `EnvironmentOptions::iconv_backend`.
 
 ## Performance
 
@@ -214,7 +205,6 @@ On Windows, a fast global allocator such as `mimalloc` helps; twig-rs does not c
 |---|---|
 | `src/` (crate `twig`) | lexer, parser, node visitors, code generator, VM, runtime, extensions, loaders |
 | `crates/twig-value` | PHP 8.5 value model, operators, conversions and the PHP builtins Twig calls |
-| `crates/twig-iconv` | (optional, LGPL) glibc's `iconv()`, behind the `glibc-iconv` feature |
 | `crates/twig-unicode` | Unicode 17.0 tables and mbstring-compatible case mapping |
 | `crates/twig-pcre` | PCRE2 10.44 with PHP's `preg_match()` semantics |
 | `crates/twig-timelib`, `crates/twig-date` | timelib port with timezonedb 2026.6, PHP's `DateTime` family |
@@ -255,6 +245,3 @@ each crate's `license` field combines the licences of what it contains:
 | `twig-pcre` | `BSD-3-Clause AND BSD-2-Clause AND PHP-3.01` |
 | `twig-timelib` | `MIT` |
 | `twig-date` | `BSD-3-Clause AND PHP-3.01 AND Zend-2.0` |
-| `twig-iconv` (optional) | `LGPL-2.1-or-later AND PHP-3.01 AND Unicode-3.0` ([`LICENSE`](crates/twig-iconv/LICENSE)) |
-
-Only `twig-iconv`, enabled by the `glibc-iconv` feature, is LGPL; see [above](#charsets-and-the-glibc-iconv-feature).
