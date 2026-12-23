@@ -10,7 +10,8 @@
   cargo +stable fmt --check
   cargo +stable clippy --workspace --all-targets --all-features -- -D warnings
   cargo +stable test --workspace --all-features
-  cargo +stable test --workspace --no-default-features        # without serde
+  cargo +stable test -p twig                                   # the default build: no PCRE2
+  cargo +stable test --workspace --no-default-features        # without serde and PCRE2
   RUSTDOCFLAGS=-Dwarnings cargo +stable doc --workspace --no-deps --all-features
   cargo +1.88 check --workspace --all-targets --all-features   # MSRV
   cargo deny check                                               # licences, advisories (cargo install cargo-deny)
@@ -20,7 +21,9 @@
   `examples-web/` (the web framework examples) is a separate workspace with its own lock file and Rust 1.89: the last
   line checks it, and the main workspace's checks do not cover it.
 
-  Without `--all-features` the default build must pass too (`cargo +stable test --workspace`, and its clippy run). The test suite never
+  The default build must pass too: `cargo +stable test -p twig` and `cargo +stable clippy -p twig --all-targets`, without
+  features. (`--workspace` turns `true-twig` on, through twig-fuzz.) The comparisons with PHP use PCRE2 where it is
+  compiled in; what differs without it is listed next to each (`REGEX_DIALECT`, `BUILD_KNOWN_FAILURES`). The test suite never
   needs Docker; only regenerating oracle vectors and fuzzing do.
 - `unsafe` is forbidden workspace-wide except in `twig-pcre`, which wraps the PCRE2 C library.
 
@@ -30,15 +33,15 @@
 twig ──► twig-date ──► twig-value
   │          └───────► twig-timelib
   ├────► twig-value
-  ├────► twig-pcre
-  └────► twig-unicode
+  ├────► twig-unicode
+  └ ─ ─► twig-pcre (optional, feature `true-twig`; needs a C compiler) ──► twig-value
 
 twig-test-support (dev only) ──► twig-value
 twig-fuzz (dev only)         ──► twig, twig-value, twig-date, twig-test-support
 ```
 
-- Nothing depends on `twig`. `twig-value` and the low-level crates (`twig-unicode`, `twig-timelib`, `twig-pcre`) depend
-  on nothing in the workspace. `twig-test-support` is a dev-dependency only (fixture DATA conversion, PHP test classes).
+- Nothing depends on `twig`. `twig-value` and the low-level crates (`twig-unicode`, `twig-timelib`) depend on
+  nothing in the workspace. `twig-test-support` is a dev-dependency only (fixture DATA conversion, PHP test classes).
 - The project stays permissively licensed: never port LGPL code (glibc, libmbfl); derive behaviour from specifications,
   PHP-licensed sources and black-box oracle observations instead.
 - Crate names never contain "php" or "zend" (PHP License 3.01 clause 4, Zend Engine License). Module and function

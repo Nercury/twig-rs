@@ -1240,8 +1240,8 @@ impl<'a> Parser<'a> {
     /// Validates a constant regular expression on the right of `matches` like `MatchesBinary::__construct()`:
     /// `preg_match($regexp, '')` with every PHP diagnostic turned into
     /// `Regexp "%s" passed to "matches" is not valid: %s.`. A `null` pattern fails with PHP's deprecation of `null`
-    /// arguments; other patterns are checked by the registry's [`RegexValidator`](crate::extension::RegexValidator)
-    /// when one is set.
+    /// arguments; other patterns are checked by the registry's [`RegexEngine`](crate::runtime::RegexEngine) when
+    /// one is set.
     ///
     /// # Errors
     ///
@@ -1258,8 +1258,8 @@ impl<'a> Parser<'a> {
             ConstantValue::Array(_) => None,
             _ => self
                 .env
-                .regex_validator()
-                .and_then(|validator| validator.validate(&pattern)),
+                .regex_engine()
+                .and_then(|engine| engine.check(&pattern).err()),
         };
         if let Some(warning) = warning {
             return Err(Error::syntax(format!(

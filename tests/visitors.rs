@@ -39,31 +39,22 @@ use twig::escaper::DefaultStrategy;
 use twig::extension::{
     CallableParameter, CoreExtension, DebugExtension, DeprecatedCallableInfo, EscaperExtension,
     Extension, ExtensionSet, FilterNodeClass, FilterOptions, FunctionOptions, OptimizerExtension,
-    PhpCallable, RegexValidator, SandboxExtension, TestOptions, TwigFilter, TwigFunction, TwigTest,
+    PhpCallable, SandboxExtension, TestOptions, TwigFilter, TwigFunction, TwigTest,
 };
 use twig::loader::ArrayLoader;
 use twig::parser::ParseContext;
 use twig::parser::expression::infix::BinaryOperatorExpressionParser;
 use twig::parser::expression::{ExpressionParserEntry, InfixAssociativity};
-use twig::runtime::{Environment, EnvironmentOptions};
+use twig::runtime::{Environment, EnvironmentOptions, RegexEngine};
 use twig::visitor::OptimizerNodeVisitor;
 
-/// The validation of constant `matches` patterns at parse time (`MatchesBinary::__construct()`): the first warning of
-/// `preg_match($regexp, '')` without its `preg_match(): ` prefix.
-struct PcreValidator;
-
-impl RegexValidator for PcreValidator {
-    fn validate(&self, pattern: &[u8]) -> Option<String> {
-        let mut first: Option<twig_pcre::Diagnostic> = None;
-        twig_pcre::with_thread_state(|pcre| {
-            pcre.preg_match(pattern, b"", &mut |diagnostic| {
-                first.get_or_insert(diagnostic);
-            });
-        });
-        first.map(|diagnostic| {
-            String::from_utf8_lossy(diagnostic.text().get(14..).unwrap_or_default()).into_owned()
-        })
-    }
+/// The engine that checks constant `matches` patterns at parse time: PHP's where it is compiled in.
+fn regex_engine() -> Arc<dyn RegexEngine> {
+    #[cfg(feature = "true-twig")]
+    let engine = Arc::new(twig::runtime::PcreRegex);
+    #[cfg(not(feature = "true-twig"))]
+    let engine = Arc::new(twig::runtime::RustRegex::new());
+    engine
 }
 
 /// The test extension of `visitors.gen.php` (`make_extension()`).
@@ -283,7 +274,7 @@ fn environment(case: &Json) -> ExtensionSet {
     if let Some(ext) = case.get("ext") {
         add(Arc::new(TestExtension::from_json(ext)));
     }
-    set.set_regex_validator(Arc::new(PcreValidator));
+    set.set_regex_engine(regex_engine());
     set
 }
 

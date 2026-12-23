@@ -57,9 +57,10 @@
 //!
 //! - `serde` (default): `twig::to_context` and `twig::to_value` make template data of anything that implements
 //!   serde's `Serialize`.
+//! - `true-twig`: compiles in PCRE2, PHP's regex library, for environments that ask for it with
+//!   `EnvironmentOptions::true_twig()` ([porting templates](guide::porting_templates)). Needs a C compiler.
 //!
-//! Building needs Rust 1.88 or newer and a C compiler (PCRE2 is compiled from the sources PHP bundles). What does
-//! not match PHP, and why, is listed in
+//! Building needs Rust 1.88 or newer. What does not match PHP, and why, is listed in
 //! [`reference/deviations.md`](https://github.com/Nercury/twig-rs/blob/master/reference/deviations.md); any other
 //! difference is a bug.
 

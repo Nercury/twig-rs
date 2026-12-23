@@ -9,6 +9,7 @@ use twig_value::{
 };
 
 use super::markup::Markup;
+use super::regex::{RegexEngine, RegexError};
 use crate::deprecation::Deprecation;
 use crate::error::Error;
 use crate::lltl::Program;
@@ -227,7 +228,8 @@ pub fn in_filter(
     }
 }
 
-/// Twig: `CoreExtension::matches(string $regexp, ?string $str): int`: `preg_match()` with an error handler turning
+/// Twig: `CoreExtension::matches(string $regexp, ?string $str): int`: `preg_match()`, here the environment's
+/// [`RegexEngine`], with an error handler turning
 /// warnings into `RuntimeError('Regexp "%s" passed to "matches" is not valid'.substr($m, 12))`, and
 /// `RuntimeError('Regexp "%s" passed to "matches" failed: %s.')` when it returns `false`.
 ///
@@ -235,6 +237,7 @@ pub fn in_filter(
 ///
 /// The errors above, and the `TypeError`s of the typed parameters.
 pub fn matches(
+    engine: &dyn RegexEngine,
     regexp: &Value,
     subject: &Value,
     diag: &mut dyn Diagnostics,
@@ -261,13 +264,16 @@ pub fn matches(
         Value::Null => PhpString::empty(),
         other => convert::to_string(&other, diag)?,
     };
-    match twig_pcre::matches(&regexp, &subject) {
-        Ok(result) => Ok(Value::Int(result)),
-        Err(error) => Err(Error::runtime(
-            String::from_utf8_lossy(&error.message(&regexp)).into_owned(),
-        )
-        .into()),
-    }
+    let problem = match engine.is_match(&regexp, &subject) {
+        Ok(result) => return Ok(Value::Int(i64::from(result))),
+        Err(RegexError::Invalid(text)) => format!("is not valid: {text}"),
+        Err(RegexError::Failed(text)) => format!("failed: {text}."),
+    };
+    Err(Error::runtime(format!(
+        "Regexp \"{}\" passed to \"matches\" {problem}",
+        String::from_utf8_lossy(&regexp)
+    ))
+    .into())
 }
 
 /// Twig: `CoreExtension::checkArrow()`: a `Closure` passes; in the sandbox anything else fails, outside it is

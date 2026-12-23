@@ -33,13 +33,19 @@ default = ["serde"]
 # `twig::to_value` / `twig::to_context`: template data from anything that implements serde's `Serialize`. On by
 # default; `default-features = false` builds twig without serde.
 serde = ["twig-value/serde"]
+# Compiles in the components that are exactly PHP's where the default build uses a Rust solution instead: PCRE2 for
+# `matches` (built from C: needs a C compiler). An environment uses them when it is told to
+# (`EnvironmentOptions::true_twig()`); the feature alone changes nothing.
+true-twig = ["dep:twig-pcre"]
 
 [dependencies]
 regex.workspace = true
+regex-syntax.workspace = true
 memchr.workspace = true
 foldhash.workspace = true
 twig-value.workspace = true
-twig-pcre.workspace = true
+# Optional (feature `true-twig`): the only dependency that needs a C compiler.
+twig-pcre = { workspace = true, optional = true }
 twig-unicode.workspace = true
 twig-date.workspace = true
 
@@ -98,6 +104,8 @@ twig-date = { path = "crates/twig-date", version = "0.2.0" }
 # Unpublished (dev-dependency only): no version, so `cargo package` drops it from twig's published manifest.
 twig-test-support = { path = "crates/twig-test-support" }
 regex = "1.13"
+# The parser under `regex`: the kind and place of an error in a `matches` pattern.
+regex-syntax = "0.8"
 indexmap = "2.14"
 foldhash = "0.2"
 memchr = "2.8"

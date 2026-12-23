@@ -35,7 +35,18 @@ does instead, and why. Anything not listed here is expected to match exactly; a 
 | Unseeded randomness | CSPRNG / per-process state | std keyed hasher for `mt_srand(null)`; `random_int` draws come from the caller | Seeded MT19937 matches PHP exactly |
 | `pow` / `**` | glibc 2.41 FMA+AVX2 variant on the oracle machine | Port of that variant | Regenerating vectors on a CPU without FMA/AVX2 would make PHP itself differ in the last bit |
 
-## Regex (`twig-pcre`)
+## The patterns of `matches`
+
+By decision (2026-12-21), not by need: the default build has no C library.
+
+| Area | PHP | twig-rs | Why |
+|---|---|---|---|
+| Syntax and errors of a pattern | PCRE2 10.44 | The `regex` crate's syntax (`RustRegex`); what differs, refused or silently, is listed with its rewriting in `src/guide/porting_templates.md` and checked by `tests/matches.rs`. An invalid pattern fails with `Compilation failed: <the crate's words> at offset N`, at load when it is constant | No C compiler; linear matching time |
+| Modifier `r` | Caseless matching that keeps ASCII and other letters apart | `The modifier 'r' is not supported by twig-rs` | The crate has no such mode |
+| Limits | `pcre.backtrack_limit`, `pcre.recursion_limit`, the JIT stack: `Backtrack limit exhausted` and the like | None is needed at run time; a pattern may nest 64 levels and compile to 10 MiB | |
+| `EnvironmentOptions::true_twig()` (feature `true-twig`) | | PCRE2 as in PHP, with the rows below | For templates that must not change |
+
+## Regex with `true-twig` (`twig-pcre`)
 
 | Area | PHP | twig-rs | Why |
 |---|---|---|---|

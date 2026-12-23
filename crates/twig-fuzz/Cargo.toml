@@ -9,6 +9,11 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# The twig-rs runner with the exact components (PCRE2 for `matches`), which is what a comparison with PHP needs.
+default = ["true-twig"]
+true-twig = ["twig/true-twig"]
+
 [dependencies]
 twig = { path = "../.." }
 twig-value.workspace = true

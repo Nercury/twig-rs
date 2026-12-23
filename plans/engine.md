@@ -24,7 +24,7 @@ Environment::load(name)
   -> load_template_index: class key = loader cache key + "\0{debug}:{strict}:{use_yield}:{optimizations}"
   -> load_class(key, name, index): instance cache (key, `___N` appended for an embedded template)
        -> programs cache (one compiled file per class key): compile_source = ParseContext::parse_template
-          (extension set: core, escaper, yield-not-ready, optimizer, + sandbox, PcreRegexValidator) -> lltl::compile
+          (extension set: core, escaper, yield-not-ready, optimizer, + sandbox, the regex engine) -> lltl::compile
        -> init_runtime; construct (the compiled constructor): sandbox checker check, escaper runtime, traits
           (ensureTraitsAllowed, load + isTraitable + getBlocks + renamed blocks per trait)
   -> Arc<Template> (one per environment and class, shared between renders and threads)
@@ -384,15 +384,11 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
    - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
 4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21; the stack segments no longer
    need one, see "Native stack"), in this order:
-   - the regex engine of `matches` as something the environment holds: the `regex` crate by default, PCRE2 with the
-     `true-twig` feature. Today the operator calls `twig_pcre::matches` directly (`src/runtime/core.rs`) and only
-     the parse-time check is pluggable (`extension::RegexValidator`). The delimiter and modifier front end
-     (`twig-pcre`'s `preg.rs`, safe Rust) is needed by both engines;
    - UTF-8 as the only charset of the default build, the legacy tables with `true-twig`, behind `IconvBackend`;
    - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
      where every level runs on the thread's stack today: counters, or an error where a check site can return one
-     (research/pure-rust.md §2.2). `twig-pcre`'s own segment for `pcre2_compile()` can go when the engine calls it
-     under `ensure_stack()`.
+     (research/pure-rust.md §2.2). `twig-pcre`'s own segment for `pcre2_compile()` can go: it depends on
+     `twig-value` now, whose `ensure_stack()` does the same.
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

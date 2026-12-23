@@ -9,10 +9,10 @@ twig-rs is not on crates.io yet. Until version 0.2.0 is published, depend on the
 twig = { git = "https://github.com/Nercury/twig-rs" }
 ```
 
-Building needs Rust 1.88 or newer and a C compiler (PCRE2, the regular expression library of the `matches`
-operator, is compiled from the sources PHP bundles). The first build compiles PCRE2 and the date and Unicode tables
-and takes a minute or two; a hello-world binary in release mode is about 7.5 MB, mostly those tables. The `serde`
-feature is on by default (see [data]).
+Building needs Rust 1.88 or newer and no C compiler. The first build compiles the date and Unicode tables and takes a
+minute or two; a hello-world binary in release mode is about 7.1 MB, mostly those tables. The `serde` feature is on by
+default (see [data]); `true-twig` is for [templates from PHP](crate::guide::porting_templates) with PCRE patterns that
+must not change.
 
 # Environments
 

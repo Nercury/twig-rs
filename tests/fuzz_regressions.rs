@@ -33,6 +33,19 @@ mod kit;
 
 use kit::vectors::{ReplayStatus, replay_files, vector_files};
 
+/// The vectors with a `matches` pattern the default build's regex engine refuses, or whose error it words in its own way
+/// (reference/deviations.md).
+#[cfg(not(feature = "true-twig"))]
+const REGEX_DIALECT: &[&str] = &[
+    "errors-55-1844-cap.regex",
+    "errors-58-1351-storm.fancy.warn.crlf",
+    "uni-100-21",
+    "uni-100-146",
+];
+/// None with the `true-twig` feature, which compares with PCRE2.
+#[cfg(feature = "true-twig")]
+const REGEX_DIALECT: &[&str] = &[];
+
 #[test]
 fn fuzz_regression_vectors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -49,6 +62,12 @@ fn fuzz_regression_vectors() {
             .unwrap_or(&r.file)
             .display()
             .to_string();
+        if REGEX_DIALECT.contains(&r.id.as_str()) && !matches!(r.status, ReplayStatus::Fail(_)) {
+            failures.push(format!(
+                "{file} {}: matches the oracle now: remove it from REGEX_DIALECT",
+                r.id
+            ));
+        }
         match &r.status {
             ReplayStatus::Pass | ReplayStatus::PassWithDeviation(_) => {}
             ReplayStatus::PassSignatureChanged { recorded, now } => {
@@ -58,6 +77,9 @@ fn fuzz_regression_vectors() {
                     r.id
                 );
             }
+            ReplayStatus::Fail(reason)
+                if REGEX_DIALECT.contains(&r.id.as_str())
+                    && reason.contains(" is not valid: Compilation failed: ") => {}
             ReplayStatus::Fail(reason) => failures.push(format!("{file} {}: {reason}", r.id)),
         }
     }

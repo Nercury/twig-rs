@@ -30,6 +30,8 @@
 //!
 //! - [`whats_included`]: what "exactly like Twig" covers, and what comes from Symfony or the Twig Extra bundles
 //!   instead (`path()`, `asset()`, `|trans`, `dump()`, ...) and how to add it.
+//! - [`porting_templates`]: what a template from PHP has to change (the patterns of `matches`), and the `true-twig`
+//!   feature.
 //! - [`coming_from_php_twig`]: PHP's API next to twig-rs's.
 //! - [`coming_from_minijinja_tera`]: how Twig differs from Jinja, and the API next to minijinja's and Tera's.
 //! - [`editor_tooling`]: highlighting, completion, formatting and linting with Twig's existing tools.
@@ -71,6 +73,9 @@ pub mod how_it_works {}
 
 #[doc = include_str!("whats_included.md")]
 pub mod whats_included {}
+
+#[doc = include_str!("porting_templates.md")]
+pub mod porting_templates {}
 
 #[doc = include_str!("coming_from_php_twig.md")]
 pub mod coming_from_php_twig {}

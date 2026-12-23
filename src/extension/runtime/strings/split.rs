@@ -38,7 +38,7 @@ fn split_into_characters(
     let Ok(text) = std::str::from_utf8(&string) else {
         return Err(Error::runtime(format!(
             "Unable to split the string passed to \"{name}\" into characters: {}.",
-            twig_pcre::PregError::BadUtf8.message()
+            crate::runtime::BAD_UTF8
         ))
         .into());
     };

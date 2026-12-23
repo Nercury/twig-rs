@@ -55,8 +55,8 @@
 //! (entries of trials that did not run, because of a filter, are kept). After the trials a summary prints how many
 //! cases passed, how many are known failures (by the step that failed) and how many were skipped by their condition.
 //!
-//! Trials that fail only in some builds are listed in `BUILD_KNOWN_FAILURES` (`tests/fixtures/ratchet.rs`) instead
-//! (none now).
+//! Trials that fail only in some builds are listed in `BUILD_KNOWN_FAILURES` (`tests/fixtures/ratchet.rs`) instead:
+//! without the `true-twig` feature, the fixture with a pattern only PCRE2 has. Run the suite with and without it.
 //!
 //! # Regenerating the inputs
 //!

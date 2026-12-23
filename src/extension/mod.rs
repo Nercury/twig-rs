@@ -46,16 +46,9 @@ use crate::deprecation::Deprecation;
 use crate::error::{Error, Result};
 use crate::lexer::{Lexer, LexerOptions};
 use crate::parser::expression::{ExpressionParserEntry, ExpressionParsers};
+use crate::runtime::RegexEngine;
 pub use crate::token_parser::TokenParser;
 pub use crate::visitor::NodeVisitor;
-
-/// Validates the constant regular expression on the right of `matches` the way `MatchesBinary`'s constructor
-/// does with `preg_match($regexp, '')`. The PCRE port provides the implementation.
-pub trait RegexValidator: Send + Sync {
-    /// The warning `preg_match($pattern, '')` raises, without the `preg_match(): ` prefix (e.g. `No ending
-    /// delimiter '/' found`), or `None` when the pattern is valid.
-    fn validate(&self, pattern: &[u8]) -> Option<String>;
-}
 
 /// What [`Environment::add_extension`](crate::Environment::add_extension) takes: an extension, or a shared one
 /// (`Arc<dyn Extension>`, `Arc<E>`).
@@ -210,7 +203,7 @@ pub struct ExtensionSet {
     function_callbacks: Vec<UndefinedFunctionCallback>,
     test_callbacks: Vec<UndefinedTestCallback>,
     token_parser_callbacks: Vec<UndefinedTokenParserCallback>,
-    regex_validator: Option<Arc<dyn RegexValidator>>,
+    regex_engine: Option<Arc<dyn RegexEngine>>,
     registry: OnceLock<Registry>,
 }
 
@@ -246,7 +239,7 @@ impl ExtensionSet {
             function_callbacks: Vec::new(),
             test_callbacks: Vec::new(),
             token_parser_callbacks: Vec::new(),
-            regex_validator: None,
+            regex_engine: None,
             registry: OnceLock::new(),
         }
     }
@@ -467,15 +460,15 @@ impl ExtensionSet {
         self.token_parser_callbacks.push(callback);
     }
 
-    /// Sets the validator `matches` uses for constant regular expressions at parse time (the PCRE port). Without
-    /// one, only the PHP-level check of `null` patterns is done.
-    pub fn set_regex_validator(&mut self, validator: Arc<dyn RegexValidator>) {
-        self.regex_validator = Some(validator);
+    /// Sets the engine that checks the constant patterns of `matches` at parse time (an environment sets its own).
+    /// Without one, only the PHP-level check of `null` patterns is done.
+    pub fn set_regex_engine(&mut self, engine: Arc<dyn RegexEngine>) {
+        self.regex_engine = Some(engine);
     }
 
-    /// The validator for `matches` patterns, if any.
-    pub fn regex_validator(&self) -> Option<&dyn RegexValidator> {
-        self.regex_validator.as_deref()
+    /// The engine that checks `matches` patterns, if any.
+    pub fn regex_engine(&self) -> Option<&dyn RegexEngine> {
+        self.regex_engine.as_deref()
     }
 
     /// Builds the registry if needed. Twig: `initExtensions()`.

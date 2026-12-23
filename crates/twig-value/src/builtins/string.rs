@@ -11,6 +11,7 @@
 //! | [`markup`] | `nl2br`, `strip_tags` | `ext/standard/string.c` |
 //! | [`html`] | `htmlspecialchars` (all 14 charsets of `html.c`) | `ext/standard/html.c` |
 //! | [`url`] | `rawurlencode`, `urlencode`, `http_build_query` | `ext/standard/url.c`, `ext/standard/http.c` |
+//! | [`preg`] | the front end of `preg_match()`: delimiters, modifiers and their warnings | `ext/pcre/php_pcre.c` |
 //! | [`mod@levenshtein`] | `levenshtein` | `ext/standard/levenshtein.c` |
 //! | [`ctype`] | the eleven `ctype_*` functions (C.UTF-8 `LC_CTYPE`) | `ext/ctype/ctype.c` |
 //! | [`mod@iconv`] | `iconv` through an [`IconvBackend`]; the default, [`BasicIconv`], is [`charset_basic`] | `ext/iconv/iconv.c` |
@@ -52,6 +53,7 @@ mod html_entities;
 pub mod iconv;
 pub mod levenshtein;
 pub mod markup;
+pub mod preg;
 pub mod replace;
 pub mod split;
 pub mod trim;
@@ -70,6 +72,7 @@ pub use html::htmlspecialchars;
 pub use iconv::{BasicIconv, IconvBackend, iconv};
 pub use levenshtein::levenshtein;
 pub use markup::{nl2br, strip_tags};
+pub use preg::{DelimitedRegex, split_regex};
 pub use replace::{str_replace, str_replace_count, strtr};
 pub use split::{explode, implode, implode_frameless};
 pub use trim::{ltrim, rtrim, trim};

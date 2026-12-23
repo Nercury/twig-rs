@@ -7,8 +7,8 @@ error codes are checked against PHP with oracle-generated test vectors. Building
 (on by default) compiles the JIT, as PHP's default build does.
 
 It is part of [twig-rs](https://github.com/Nercury/twig-rs), which renders templates exactly like Twig 3.31.1 on PHP
-8.5.13. The [`twig`](https://crates.io/crates/twig) crate's `matches` operator uses it, with the messages Twig builds
-from PHP's errors.
+8.5.13. The [`twig`](https://crates.io/crates/twig) crate's `matches` operator uses it with the `true-twig` feature, with
+the messages Twig builds from PHP's errors.
 
 ```rust
 use twig_pcre::{Diagnostic, matches, preg_match};

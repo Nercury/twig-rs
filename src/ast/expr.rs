@@ -932,7 +932,7 @@ impl Expr {
     /// `left` into an `AssignContextVariable`, `ElvisBinary`/`NullCoalesceBinary` build their
     /// `test` child and mark `left` as always defined, the destructuring classes check their targets.
     ///
-    /// `MatchesBinary` validates a constant regular expression in its constructor; that check needs the PCRE port
+    /// `MatchesBinary` validates a constant regular expression in its constructor; that check needs the regex engine
     /// and is done by the parser ([`Parser::check_matches_regexp`](crate::parser::Parser::check_matches_regexp)).
     ///
     /// # Errors

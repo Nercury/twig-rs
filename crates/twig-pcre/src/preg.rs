@@ -21,6 +21,8 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
+use twig_value::builtins::string::split_regex;
+
 use crate::ffi;
 use crate::pcre2::{
     self, Code, CompileContext, JitStack, MatchContext, MatchData, compile_options as co,
@@ -494,97 +496,19 @@ impl Pcre {
             return Some(Arc::clone(entry));
         }
 
-        let end = regex.len();
-        let mut p = 0;
-
-        // Parse through the leading whitespace, and display a warning if we get to the end without
-        // encountering a delimiter. (`isspace()` of the C/C.UTF-8 locale: ASCII whitespace only.)
-        while p < end && is_c_space(regex[p]) {
-            p += 1;
-        }
-        if p >= end {
-            diagnostics(Diagnostic::warning(function, "Empty regular expression"));
-            self.handle_exec_error(error_codes::INTERNAL);
-            return None;
-        }
-
-        // Get the delimiter and display a warning if it is alphanumeric or a backslash.
-        let mut delimiter = regex[p];
-        p += 1;
-        if delimiter.is_ascii_alphanumeric() || delimiter == b'\\' || delimiter == 0 {
-            diagnostics(Diagnostic::warning(
-                function,
-                "Delimiter must not be alphanumeric, backslash, or NUL byte",
-            ));
-            self.handle_exec_error(error_codes::INTERNAL);
-            return None;
-        }
-
-        let start_delimiter = delimiter;
-        const BRACKETS: &[u8; 14] = b"([{< )]}> )]}>";
-        if let Some(i) = BRACKETS.iter().position(|&c| c == delimiter) {
-            delimiter = BRACKETS[i + 5];
-        }
-        let end_delimiter = delimiter;
-
-        let mut pp = p;
-        if start_delimiter == end_delimiter {
-            // We need to iterate through the pattern, searching for the ending delimiter, but skipping the
-            // backslashed delimiters. If the ending delimiter is not found, display a warning.
-            while pp < end {
-                if regex[pp] == b'\\' && pp + 1 < end {
-                    pp += 1;
-                } else if regex[pp] == delimiter {
-                    break;
-                }
-                pp += 1;
+        // The delimiters and the modifiers, all of which PHP knows once the regex is taken apart.
+        let parts = match split_regex(regex) {
+            Ok(parts) => parts,
+            Err(message) => {
+                diagnostics(Diagnostic::warning(function, message));
+                self.handle_exec_error(error_codes::INTERNAL);
+                return None;
             }
-        } else {
-            // We iterate through the pattern, searching for the matching ending delimiter. For each matching
-            // starting delimiter, we increment nesting level, and decrement it for each matching ending
-            // delimiter. If we reach the end of the pattern without matching, display a warning.
-            let mut brackets = 1i32;
-            while pp < end {
-                if regex[pp] == b'\\' && pp + 1 < end {
-                    pp += 1;
-                } else if regex[pp] == end_delimiter && {
-                    brackets -= 1;
-                    brackets <= 0
-                } {
-                    break;
-                } else if regex[pp] == start_delimiter {
-                    brackets += 1;
-                }
-                pp += 1;
-            }
-        }
-
-        if pp >= end {
-            let mut message = if start_delimiter == end_delimiter {
-                b"No ending delimiter '".to_vec()
-            } else {
-                b"No ending matching delimiter '".to_vec()
-            };
-            message.push(delimiter);
-            message.extend_from_slice(b"' found");
-            diagnostics(Diagnostic::warning(function, message));
-            self.handle_exec_error(error_codes::INTERNAL);
-            return None;
-        }
-
-        // Make a copy of the actual pattern.
-        let pattern = &regex[p..pp];
-
-        // Move on to the options.
-        pp += 1;
-
-        // Parse through the options, setting appropriate flags. Display a warning if we encounter an
-        // unknown modifier.
+        };
+        let pattern = parts.pattern;
         let mut coptions: u32 = 0;
         let mut eoptions: u32 = 0;
-        while pp < end {
-            let c = regex[pp];
-            pp += 1;
+        for c in parts.modifiers {
             match c {
                 // Perl compatible options
                 b'i' => coptions |= co::CASELESS,
@@ -596,28 +520,12 @@ impl Pcre {
                 b'A' => coptions |= co::ANCHORED,
                 b'D' => coptions |= co::DOLLAR_ENDONLY,
                 b'r' => eoptions |= ffi::PCRE2_EXTRA_CASELESS_RESTRICT,
-                b'S' | b'X' => {}
                 b'U' => coptions |= co::UNGREEDY,
                 // \d, \w etc. match Unicode characters only with UCP; \C is unsafe in UTF mode.
                 b'u' => coptions |= co::UTF | co::UCP | co::NEVER_BACKSLASH_C,
                 b'J' => coptions |= co::DUPNAMES,
-                b' ' | b'\n' | b'\r' => {}
-                // 'e' (legacy eval) and everything else
-                _ => {
-                    if c != 0 {
-                        let mut message = b"Unknown modifier '".to_vec();
-                        message.push(c);
-                        message.push(b'\'');
-                        diagnostics(Diagnostic::warning(function, message));
-                    } else {
-                        diagnostics(Diagnostic::warning(
-                            function,
-                            "NUL byte is not a valid modifier",
-                        ));
-                    }
-                    self.handle_exec_error(error_codes::INTERNAL);
-                    return None;
-                }
+                // S, X, spaces and line ends
+                _ => {}
             }
         }
 
@@ -1098,11 +1006,6 @@ fn is_known_valid_utf8(flagged: bool, subject: &[u8], start_offset: usize) -> bo
 /// `substr($s, $offset)` for a non-negative offset.
 fn php_substr(s: &[u8], offset: usize) -> &[u8] {
     s.get(offset..).unwrap_or(b"")
-}
-
-/// `isspace()` in the C and C.UTF-8 locales for one byte: space, `\t`, `\n`, `\v`, `\f`, `\r`.
-fn is_c_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r')
 }
 
 /// Port of `populate_subpat_array()` (PHPSRC/ext/pcre/php_pcre.c).

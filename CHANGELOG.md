@@ -27,7 +27,7 @@ bug.
   - `twig-value`: PHP 8.5's value model (null, bool, int, float, byte strings, ordered arrays, objects), its
     operators, comparisons and conversions, float formatting, and the PHP builtins Twig calls.
   - `twig-unicode`: Unicode 17.0 tables and mbstring-compatible case mapping and UTF-8 functions.
-  - `twig-pcre`: PCRE2 10.44 as bundled with PHP (compiled from the vendored C sources, with the JIT) and PHP's
+  - `twig-pcre` (optional): PCRE2 10.44 as bundled with PHP (compiled from the vendored C sources, with the JIT) and PHP's
     `preg_match()` semantics, for the `matches` operator.
   - `twig-timelib`: a Rust port of timelib 2022.17 with timezonedb 2026.6.
   - `twig-date`: PHP's `DateTime`, `DateTimeImmutable`, `DateTimeZone`, `DateInterval` and `DatePeriod` and the date
@@ -35,6 +35,11 @@ bug.
 - Cargo features of `twig`:
   - `serde` (default): `twig::to_context` and `twig::to_value` turn anything that implements serde's `Serialize` into
     template data; `default-features = false` builds twig without serde.
+  - `true-twig`: compiles in PCRE2 for `matches`; an environment uses it with `EnvironmentOptions::true_twig()`. Needs
+    a C compiler.
+- The patterns of `matches` have the syntax of the `regex` crate between PHP's delimiters and modifiers (`RustRegex`), which
+  is not PCRE's everywhere: the guide's page "Porting templates from PHP" lists what to change. `RegexEngine` and
+  `EnvironmentOptions::regex_engine` make the engine replaceable.
 - Charset conversion (the `convert_encoding` filter, escaping with a non-UTF-8 charset) by a clean-room converter for
   UTF-8, UTF-16, UTF-32, UCS-2, UCS-4, ASCII, ISO-8859-1, 218 single-byte charsets (ISO-8859, Windows, IBM PC, EBCDIC,
   KOI8, Mac, ISO 646, ...), the CJK multi-byte charsets (Shift_JIS, CP932, EUC-JP, EUC-JP-MS, GBK, GB18030, GB2312,
@@ -147,7 +152,8 @@ bug.
 
 ### Changed
 
-- Rust 2024 edition; the minimum supported Rust version is 1.88. Building needs a C compiler (PCRE2).
+- Rust 2024 edition; the minimum supported Rust version is 1.88. Building needs no C
+  compiler, unless the `true-twig` feature is on (PCRE2).
 - The parser's nesting limit (`parser::DEFAULT_MAX_NESTING_LEVEL`) is 10,000 instead of 128 and also counts the
   levels of the trees the parser builds without recursion (chains of operators, filters, attributes, interpolations,
   the filters of `apply`), so that every template PHP compiles passes and the passes after the parser walk bounded

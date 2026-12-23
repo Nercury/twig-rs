@@ -1,9 +1,9 @@
 # Twig template engine for Rust
 
 twig-rs renders [Twig](https://twig.symfony.com/) templates exactly like **Twig 3.31.1 on PHP 8.5.13**: the same
-output bytes, error messages, autoescaping and sandbox, so templates from PHP projects work unchanged. Data, filters,
-functions, loaders and security policies are written in Rust; no PHP is involved. See [Compatibility](#compatibility)
-for what "exactly" covers.
+output bytes, error messages, autoescaping and sandbox, so templates from PHP projects work unchanged, except for the
+patterns of `matches` ([porting templates](src/guide/porting_templates.md)). Data, filters, functions, loaders and
+security policies are written in Rust; no PHP is involved. See [Compatibility](#compatibility) for what "exactly" covers.
 
 ## Installation
 
@@ -14,10 +14,9 @@ Nothing is published on crates.io yet. Until 0.2.0 is, depend on the repository:
 twig = { git = "https://github.com/Nercury/twig-rs" }
 ```
 
-- Needs Rust 1.88 or newer and a C compiler (PCRE2, behind the `matches` operator, is built from PHP's bundled
-  sources).
+- Needs Rust 1.88 or newer, and no C compiler.
 - The first debug build takes about a minute and a half (measured on a 24-thread machine).
-- A release hello world is about 7.5 MB, mostly date, Unicode and charset tables and PCRE2.
+- A release hello world is about 7.1 MB, mostly date, Unicode and charset tables.
 - The `serde` feature is on by default; `default-features = false` leaves it out.
 
 ## A first template
@@ -167,7 +166,7 @@ fn main() {
 |---|---|
 | Twig | 3.31.1 |
 | PHP | 8.5.13, 64-bit, built-in ini defaults (`precision=14`, `serialize_precision=-1`, `date.timezone=UTC`) |
-| PCRE2 (`matches`) | 10.44, as bundled with PHP |
+| `matches` | the syntax of Rust's `regex` crate; PCRE2 10.44, as bundled with PHP, with the `true-twig` feature ([porting templates](src/guide/porting_templates.md)) |
 | timelib, timezonedb (dates) | 2022.17, 2026.6 |
 | Unicode (mbstring case mapping) | 17.0 |
 | iconv (`convert_encoding`, escaping charsets) | glibc 2.41 (see [Charsets](#charsets)) |
@@ -206,7 +205,7 @@ On Windows, a fast global allocator such as `mimalloc` helps; twig-rs does not c
 | `src/` (crate `twig`) | lexer, parser, node visitors, code generator, VM, runtime, extensions, loaders |
 | `crates/twig-value` | PHP 8.5 value model, operators, conversions and the PHP builtins Twig calls |
 | `crates/twig-unicode` | Unicode 17.0 tables and mbstring-compatible case mapping |
-| `crates/twig-pcre` | PCRE2 10.44 with PHP's `preg_match()` semantics |
+| `crates/twig-pcre` | (optional, feature `true-twig`) PCRE2 10.44 with PHP's `preg_match()` semantics |
 | `crates/twig-timelib`, `crates/twig-date` | timelib port with timezonedb 2026.6, PHP's `DateTime` family |
 | `crates/twig-test-support` | (development only) Twig's integration fixtures, PHP test classes |
 | `crates/twig-fuzz` | (development only) differential testing against PHP |

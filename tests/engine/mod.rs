@@ -60,9 +60,19 @@ fn environment(case: &Json) -> (Environment, Option<Arc<SecurityPolicy>>) {
     environment_with(case, options)
 }
 
+/// The options the comparison with PHP starts from: the exact components where they are compiled in
+/// ([`EnvironmentOptions::true_twig`]), else the defaults.
+fn php_options() -> EnvironmentOptions {
+    #[cfg(feature = "true-twig")]
+    let options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
+    let options = EnvironmentOptions::default();
+    options
+}
+
 /// The options of an environment from the oracle's `config` and `errors` fields.
 fn options_from(config: &Json, errors: &str) -> EnvironmentOptions {
-    let mut options = EnvironmentOptions::default();
+    let mut options = php_options();
     for (key, value) in config.as_object() {
         match key.as_str() {
             "autoescape" => {
@@ -364,6 +374,20 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     }
 }
 
+/// The cases with a wrong `matches` pattern, whose error the default build's regex engine words in its own way
+/// (reference/deviations.md).
+#[cfg(not(feature = "true-twig"))]
+const REGEX_DIALECT: &[&str] = &[
+    "errors-007",
+    "errors-039",
+    "errors-070",
+    "lines-028",
+    "lines-072",
+];
+/// None with the `true-twig` feature, which compares with PCRE2.
+#[cfg(feature = "true-twig")]
+const REGEX_DIALECT: &[&str] = &[];
+
 /// Runs every case of a topic and fails with the list of mismatches.
 pub fn run_topic(topic: &str) {
     let cases = Json::load_vectors(&format!("engine/{topic}.gen.json"));
@@ -379,7 +403,15 @@ pub fn run_topic(topic: &str) {
     for (case, expected) in cases.iter().zip(results) {
         let id = case.field("id").as_str().unwrap_or_default();
         assert_eq!(expected.field("id").as_str(), Some(id), "result order");
-        if let Some(problem) = run_case(case, expected) {
+        let mut problem = run_case(case, expected);
+        if REGEX_DIALECT.contains(&id) {
+            problem = match problem {
+                Some(text) if text.contains(" is not valid: Compilation failed: ") => None,
+                Some(text) => Some(format!("{text} (expected the regex engine's own error)")),
+                None => Some("matches the oracle now: remove it from REGEX_DIALECT".to_owned()),
+            };
+        }
+        if let Some(problem) = problem {
             let templates: Vec<String> = case
                 .field("templates")
                 .as_object()

@@ -74,8 +74,18 @@ pub fn options(
         optimizations: config.optimizations,
         use_yield: config.use_yield,
         diagnostics: DiagnosticsPolicy::Error,
-        ..EnvironmentOptions::default()
+        ..php_options()
     })
+}
+
+/// The options the comparison with PHP starts from: the exact components where they are compiled in
+/// ([`EnvironmentOptions::true_twig`]), else the defaults.
+fn php_options() -> EnvironmentOptions {
+    #[cfg(feature = "true-twig")]
+    let options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
+    let options = EnvironmentOptions::default();
+    options
 }
 
 /// The environment of a case over its templates (with the case's padding), in the harness's registration order.

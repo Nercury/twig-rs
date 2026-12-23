@@ -14,7 +14,7 @@ use twig_value::{Array, Diagnostic, Level, PhpError, PhpResult, PhpString, Throw
 
 use super::constants::Constants;
 use super::named_table::NamedTable;
-use super::regex::PcreRegexValidator;
+use super::regex::{RegexEngine, RustRegex};
 use super::runtime_loader::RuntimeLoader;
 use super::sandbox::{SandboxExtension, SecurityChecker, ensure_traits_allowed};
 use super::template::{BlockRef, Template, TemplateWrapper, Traits};
@@ -126,6 +126,34 @@ pub struct EnvironmentOptions {
     /// charset other than UTF-8 and the other callables that convert from and to `charset` (`reverse`, `shuffle`,
     /// `random`) call (twig-rs; default [`default_iconv_backend()`]). It stays the environment's for its whole life.
     pub iconv_backend: Arc<dyn IconvBackend>,
+    /// The regex engine of the `matches` operator (twig-rs; default [`RustRegex`], the syntax of the `regex` crate).
+    /// It stays the environment's for its whole life.
+    pub regex_engine: Arc<dyn RegexEngine>,
+}
+
+#[cfg(feature = "true-twig")]
+impl EnvironmentOptions {
+    /// The default options with the components that are exactly PHP's: PCRE2 for `matches`
+    /// ([`PcreRegex`](super::PcreRegex)). For templates that come from PHP and are not to be changed.
+    ///
+    /// ```
+    /// use twig::loader::ArrayLoader;
+    /// use twig::{Environment, EnvironmentOptions, context};
+    ///
+    /// let env = Environment::with_options(
+    ///     ArrayLoader::new([("index", r"{{ word matches '/(.)\\1/' ? 'double' : 'single' }}")]),
+    ///     EnvironmentOptions { strict_variables: true, ..EnvironmentOptions::true_twig() },
+    /// );
+    /// // a backreference, which the default engine does not have
+    /// assert_eq!(env.render("index", context! { word => "coffee" })?, "double");
+    /// # Ok::<(), twig::Error>(())
+    /// ```
+    pub fn true_twig() -> Self {
+        EnvironmentOptions {
+            regex_engine: Arc::new(super::regex::PcreRegex),
+            ..Self::default()
+        }
+    }
 }
 
 /// The default of [`EnvironmentOptions::max_depth`].
@@ -154,6 +182,7 @@ impl Default for EnvironmentOptions {
             max_depth: DEFAULT_MAX_DEPTH,
             diagnostics: DiagnosticsPolicy::Ignore,
             iconv_backend: default_iconv_backend(),
+            regex_engine: Arc::new(RustRegex::new()),
         }
     }
 }
@@ -218,6 +247,8 @@ struct Inner {
     escaper: OnceLock<Arc<EscaperRuntime>>,
     /// The charset converter ([`EnvironmentOptions::iconv_backend`]).
     iconv: Arc<dyn IconvBackend>,
+    /// The engine of `matches` ([`EnvironmentOptions::regex_engine`]).
+    regex: Arc<dyn RegexEngine>,
 }
 
 /// A map by class key. A class key holds the loader's cache key, which for an `ArrayLoader` is the whole template code
@@ -588,7 +619,7 @@ impl Environment {
         // a fresh set accepts both extensions (Twig's order: core, escaper, yield-not-ready, optimizer)
         let _ = extensions.add_extension(Arc::new(YieldNotReadyExtension));
         let _ = extensions.add_extension(Arc::new(OptimizerExtension::new(options.optimizations)));
-        extensions.set_regex_validator(Arc::new(PcreRegexValidator));
+        extensions.set_regex_engine(Arc::clone(&options.regex_engine));
         let parse = ParseContext::with_lexer_options(extensions, options.lexer.clone());
         let auto_reload = options.auto_reload.unwrap_or(options.debug);
         Environment {
@@ -621,6 +652,7 @@ impl Environment {
                 constants: RwLock::new(Constants::new()),
                 escaper: OnceLock::new(),
                 iconv: options.iconv_backend,
+                regex: options.regex_engine,
             }),
         }
     }
@@ -648,6 +680,11 @@ impl Environment {
     /// The charset as a PHP string (`$this->env->getCharset()` in compiled code).
     pub(crate) fn charset_value(&self) -> PhpString {
         read(&self.inner.options).charset.clone()
+    }
+
+    /// The regex engine of `matches` ([`EnvironmentOptions::regex_engine`]).
+    pub fn regex_engine(&self) -> &dyn RegexEngine {
+        &*self.inner.regex
     }
 
     /// The charset converter ([`EnvironmentOptions::iconv_backend`]): PHP's `iconv()` for the `convert_encoding`

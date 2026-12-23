@@ -36,7 +36,10 @@ pub use environment::{
 };
 pub use macros::{MacroNamespace, TwigMacro};
 pub use markup::{MARKUP_CLASS, Markup};
-pub use regex::PcreRegexValidator;
+pub(crate) use regex::BAD_UTF8;
+#[cfg(feature = "true-twig")]
+pub use regex::PcreRegex;
+pub use regex::{RegexEngine, RegexError, RustRegex};
 pub use runtime_loader::{FactoryRuntimeLoader, Runtime, RuntimeLoader};
 pub use sandbox::{
     Sandbox, SandboxBridgeRuntime, SandboxExtension, SecurityChecker, SecurityError,

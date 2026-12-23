@@ -306,6 +306,16 @@ fn run_inner(case: &Case, oracle: Option<&CaseResult>) -> Result<CaseResult, Sto
     })
 }
 
+/// The options the comparison with PHP starts from: the exact components where they are compiled in
+/// ([`EnvironmentOptions::true_twig`]), else the defaults.
+fn php_options() -> EnvironmentOptions {
+    #[cfg(feature = "true-twig")]
+    let options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
+    let options = EnvironmentOptions::default();
+    options
+}
+
 /// The environment options of the case: `array_merge(['cache' => false], $config)` through Twig's
 /// option handling. The inner `Err` is the PHP exception of the constructor (phase `setup`).
 fn options(case: &Case) -> Result<Result<EnvironmentOptions, PhpError>, Stop> {
@@ -362,7 +372,7 @@ fn options(case: &Case) -> Result<Result<EnvironmentOptions, PhpError>, Stop> {
             ErrorsMode::Collect => DiagnosticsPolicy::Collect,
             ErrorsMode::Throw => DiagnosticsPolicy::Error,
         },
-        ..EnvironmentOptions::default()
+        ..php_options()
     }))
 }
 

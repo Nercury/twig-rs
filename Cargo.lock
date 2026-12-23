@@ -532,6 +532,7 @@ dependencies = [
  "libtest-mimic",
  "memchr",
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "twig-date",
@@ -570,6 +571,7 @@ dependencies = [
  "corosensei",
  "serde",
  "serde_json",
+ "twig-value",
 ]
 
 [[package]]

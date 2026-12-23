@@ -1509,8 +1509,8 @@ dependencies = [
  "foldhash",
  "memchr",
  "regex",
+ "regex-syntax",
  "twig-date",
- "twig-pcre",
  "twig-unicode",
  "twig-value",
 ]
@@ -1521,14 +1521,6 @@ version = "0.2.0"
 dependencies = [
  "twig-timelib",
  "twig-value",
-]
-
-[[package]]
-name = "twig-pcre"
-version = "0.2.0"
-dependencies = [
- "cc",
- "corosensei",
 ]
 
 [[package]]

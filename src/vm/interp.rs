@@ -797,7 +797,8 @@ fn step_operators(
         Instr::Matches => {
             let subject = frame.pop();
             let regexp = frame.pop();
-            let result = core::matches(&regexp, &subject, state)?;
+            let env = state.env.clone();
+            let result = core::matches(env.regex_engine(), &regexp, &subject, state)?;
             frame.push(result);
         }
         Instr::IsString => {

@@ -9,14 +9,16 @@ and the array, filesystem and chain loaders. The [Twig documentation](https://tw
 all of it, and its reference pages apply as they are.
 
 twig-rs targets one configuration: **Twig 3.31.1 on PHP 8.5.13** (64-bit, with PHP's built-in ini defaults such
-as `precision=14`, `serialize_precision=-1` and `date.timezone=UTC`) and the libraries PHP bundles: PCRE2 10.44
-for the `matches` operator, timelib 2022.17 with timezonedb 2026.6 for dates, and mbstring's Unicode 17.0 tables
+as `precision=14`, `serialize_precision=-1` and `date.timezone=UTC`) and the libraries PHP bundles: timelib 2022.17 with timezonedb 2026.6 for dates, and mbstring's Unicode 17.0 tables
 for case mapping. For a template, "the same" means the same output bytes, the same error class, message,
 template name and line, and the same PHP warnings and deprecations. PHP running Twig in Docker is the reference:
 all runnable cases of Twig's integration fixtures pass, Twig's behaviour-level PHPUnit tests are ported, and
 differential fuzzing compares the two on generated templates and data.
 
-What cannot or deliberately does not match is listed, with what twig-rs does instead, in
+One thing is another by decision: the patterns of `matches` have the syntax of Rust's `regex` crate, and a template from
+PHP may have to change them ([porting templates](crate::guide::porting_templates)).
+
+What else cannot or deliberately does not match is listed, with what twig-rs does instead, in
 [`reference/deviations.md`](https://github.com/Nercury/twig-rs/blob/master/reference/deviations.md): messages
 that would show PHP internals (generated class files, closure file names, object handle numbers), unseeded
 randomness, recursion limits, the charsets twig-rs does not convert yet, and host APIs that have no PHP
