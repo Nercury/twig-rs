@@ -12,17 +12,16 @@
 //!
 //!     MSYS_NO_PATHCONV=1 docker run --rm -i -v "$PWD/tests/vectors/visitors:/v" -e CASES_FILE=/v/optimizer_mode.gen.json twig-oracle:3.31.1 php < tests/vectors/visitors/visitors.gen.php > tests/vectors/visitors/optimizer_mode.json
 //!
-//! `optimizer_mode_env.json` and `need_escaping_env.json` are twig-fuzz vector files recorded from their `*.gen.json`
+//! `optimizer_mode_env.json` and `need_escaping_env.json` are vector files (`tests/vectors/fuzz/README.md`) recorded from their `*.gen.json`
 //! batches (the description inside each file says how).
 
 mod common;
 
-/// twig-fuzz's replay core (runner, diff, vector files), compiled in as `tests/fuzz_regressions.rs` does, for the
+/// The replay of recorded oracle cases, for the
 /// environment-level vectors of `optimizer_mode_vectors_through_an_environment` and
 /// `need_escaping_vectors_through_an_environment`.
 #[allow(dead_code)]
-#[path = "../crates/twig-fuzz/src/kit/mod.rs"]
-mod kit;
+mod replay;
 
 use std::any::Any;
 use std::path::Path;
@@ -428,7 +427,7 @@ fn optimizer_mode_vectors() {
     check_vector_file("visitors/optimizer_mode.json", 17);
 }
 
-/// The same through an `Environment` (`optimizer_mode_env.json`, twig-fuzz vectors recorded from
+/// The same through an `Environment` (`optimizer_mode_env.json`, recorded from
 /// `optimizer_mode_env.gen.json` with one PHP process per case): `compile_source()` wraps the
 /// `InvalidArgumentException` of an invalid mode for every template, and the mode deprecations are reported once per
 /// environment, before those of the first template. A vector marked `known_mismatch` must still differ (the ratchet of
@@ -439,7 +438,7 @@ fn optimizer_mode_vectors_through_an_environment() {
 }
 
 /// The `TypeError` of `EscaperNodeVisitor::needEscaping()` through an `Environment` (`need_escaping_env.json`,
-/// twig-fuzz vectors recorded from `need_escaping_env.gen.json` with one PHP process per case): `{% autoescape null %}`
+/// recorded from `need_escaping_env.gen.json` with one PHP process per case): `{% autoescape null %}`
 /// around a print, a block or a block reference. `compile_source()` does not wrap it (it is a PHP `\Error`), so
 /// loading the template fails with the `TypeError` itself, as does loading a template that uses it as a trait (its
 /// constructor loads the trait). A template that loads it while rendering (`include`, `embed`, `extends`, `import`,
@@ -450,17 +449,17 @@ fn need_escaping_vectors_through_an_environment() {
     replay_environment_vectors("need_escaping_env.json", 53);
 }
 
-/// Replays a twig-fuzz vector file of `tests/vectors/visitors/` with at least `minimum` vectors.
+/// Replays a vector file of `tests/vectors/visitors/` with at least `minimum` vectors.
 fn replay_environment_vectors(file: &str, minimum: usize) {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/vectors/visitors")
         .join(file);
-    let replayed = kit::vectors::replay_files(&[file], Duration::from_secs(60));
+    let replayed = replay::vectors::replay_files(&[file], Duration::from_secs(60));
     assert!(replayed.len() >= minimum, "only {} vectors", replayed.len());
     let failures: Vec<String> = replayed
         .iter()
         .filter_map(|r| match &r.status {
-            kit::vectors::ReplayStatus::Fail(reason) => Some(format!("{}: {reason}", r.id)),
+            replay::vectors::ReplayStatus::Fail(reason) => Some(format!("{}: {reason}", r.id)),
             _ => None,
         })
         .collect();

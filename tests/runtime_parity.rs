@@ -1,8 +1,8 @@
 //! Oracle vectors of the runtime parity fixes of `research/fuzzing.md` (group G2; item history:
 //! `git log -- plans/parity-fixes.md`): templates whose results Twig 3.31.1 on PHP 8.5.13 produced
-//! (`twig-oracle:3.31.1`), replayed through the twig-fuzz runner and diff like `tests/fuzz_regressions.rs` (output
+//! (`twig-oracle:3.31.1`), replayed with `tests/replay` like `tests/fuzz_regressions.rs` (output
 //! bytes, error class, message, line, previous errors, deprecations and diagnostics; only the deviations of
-//! `reference/deviations.md` that twig-fuzz knows are accepted).
+//! `reference/deviations.md` that it knows are accepted).
 //!
 //! - `p17-*`: `{% deprecated %}` passes `package` and `version` to `trigger_deprecation(string $package, string
 //!   $version, ...)` (coercive `string` parameters, checked after the message conversion).
@@ -12,17 +12,16 @@
 //! - `p21-*`: a canonical integer class key of a policy makes `instanceof` throw when the loop reaches it.
 //! - `p22-*`: a sandbox violation of a name first used at line 0 gets the last line marker of the class.
 //!
-//! To regenerate, write the `case` of every vector into a batch, then `twig-fuzz oracle batch.json --out o.json` and
-//! `twig-fuzz record batch.json --oracle o.json --out v.json` (needs Docker; research/php-oracle).
+//! To regenerate, write the `case` of every vector into a batch, then
+//! `python -I research/php-oracle/tools/record-vectors.py batch.json --out v.json` (needs Docker).
 
 use std::time::Duration;
 
 #[allow(dead_code)]
-#[path = "../crates/twig-fuzz/src/kit/mod.rs"]
-mod kit;
+mod replay;
 
-use kit::json::Json;
-use kit::vectors::{ReplayStatus, VectorFile, replay};
+use replay::json::Json;
+use replay::vectors::{ReplayStatus, VectorFile, replay};
 
 /// Replays the vectors whose id starts with `prefix`; fails with every difference.
 fn replay_vectors(prefix: &str) {

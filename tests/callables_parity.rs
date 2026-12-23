@@ -1,8 +1,8 @@
 //! Parity fixes of the callables group (`research/fuzzing.md`, G3; item history: `git log -- plans/parity-fixes.md`)
 //! against Twig 3.31.1 on PHP 8.5.13: oracle cases with the result the oracle recorded, in the vector format of the
-//! fuzz regressions (`tests/vectors/fuzz/README.md`), replayed through the twig-fuzz runner and compared field by field
+//! fuzz regressions (`tests/vectors/fuzz/README.md`), replayed with `tests/replay` and compared field by field
 //! (output bytes, error class, message, template name and line, previous errors, deprecations, diagnostics), allowing
-//! only the deviations twig-fuzz knows from `reference/deviations.md` (here: static methods PHP would run,
+//! only the deviations `tests/replay` knows from `reference/deviations.md` (here: static methods PHP would run,
 //! `not supported by twig-rs`).
 //!
 //! | file | covers |
@@ -17,21 +17,20 @@
 //! (needs the Docker oracle, `research/php-oracle`; Git Bash on Windows needs `MSYS_NO_PATHCONV=1`):
 //!
 //! ```text
-//! cargo run -p twig-fuzz --release -- record tests/vectors/callables/parity/<topic>.gen.json \
+//! python -I research/php-oracle/tools/record-vectors.py tests/vectors/callables/parity/<topic>.gen.json \
 //!     --out tests/vectors/callables/parity/<topic>.json \
 //!     --description "G3 parity vectors (<topic>), recorded from tests/vectors/callables/parity/<topic>.gen.json"
 //! ```
 //!
-//! then give each `known_mismatch` its diagnosis.
+//! then mark each vector that still differs `known_mismatch`, with its diagnosis.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[allow(dead_code)]
-#[path = "../crates/twig-fuzz/src/kit/mod.rs"]
-mod kit;
+mod replay;
 
-use kit::vectors::{ReplayStatus, replay_files};
+use replay::vectors::{ReplayStatus, replay_files};
 
 fn replay(topic: &str) {
     let file: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))

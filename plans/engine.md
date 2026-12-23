@@ -415,7 +415,7 @@ do too.
   settings, `getSourceContext()`, `mt_srand()`, compile-time enum checks, runtimes falling back to extensions (P26),
   lazily resolved source paths and the `Twig\Source` methods (P24, P38).
 - `tests/engine_parity.rs`, `tests/runtime_parity.rs` and `tests/callables_parity.rs` replay the oracle vectors of
-  phase 5's parity fixes with twig-fuzz's runner and diff (`tests/vectors/engine/parity/`, inline, and
+  phase 5's parity fixes with `tests/replay` (`tests/vectors/engine/parity/`, inline, and
   `tests/vectors/callables/parity/`): constant folding and the line rules above (P31, P35–P37), runtime fixes,
   callables and the class table (P15, P27). The fuzz regression vectors (`tests/fuzz_regressions.rs`,
   `tests/vectors/fuzz/`) cover the rest, the method parameters of P33 and P34 among them.

@@ -1,37 +1,28 @@
-//! Regression vectors found by differential fuzzing (`crates/twig-fuzz`): every `*.json` file under
+//! Regression vectors found by differential fuzzing (research/fuzzing.md): every `*.json` file under
 //! `tests/vectors/fuzz/` (recursively) holds oracle cases with the results Twig 3.31.1 on PHP 8.5.13
-//! produced (format: `tests/vectors/fuzz/README.md`). Each case runs through the twig-fuzz runner and
+//! produced (format: `tests/vectors/fuzz/README.md`). Each case runs through `tests/replay` and
 //! is compared with the recorded result field by field (output bytes, error class, message, template
 //! name, line and column, previous errors, deprecations, diagnostics), allowing only the deviations
-//! of `reference/deviations.md` that twig-fuzz knows.
-//!
-//! The diagnosed mismatches of twig-fuzz's own round 0 (`crates/twig-fuzz/vectors/*.json`) are
-//! replayed too, until they move under `tests/vectors/fuzz/`.
+//! of `reference/deviations.md` that it knows.
 //!
 //! A vector marked `"known_mismatch": {"reason": ...}` must still differ: once a fix makes it match,
 //! this test fails until the marker is removed (a ratchet, like `tests/twig/known-failures.txt`).
-//! `twig-fuzz replay --update <files or dirs>` removes the markers of the vectors that match now and
-//! nothing else.
 //!
 //! Charset conversions go through the default iconv backend. A vector that converts through a
 //! charset the clean-room converter does not handle
 //! (ISO-2022-CN, UTF-7, JIS X 0213, the EBCDIC double-byte codepages, ...) ends
-//! in `iconv(): conversion of charset "X" is not supported by twig-rs`, which twig-fuzz's diff
+//! in `iconv(): conversion of charset "X" is not supported by twig-rs`, which its diff
 //! accepts as the `unsupported-by-twig-rs` deviation (reference/deviations.md: the iconv charsets).
 //!
-//! The runner, the diff and the vector format are twig-fuzz's `kit` modules, compiled into this test
-//! with `#[path]` so that the `twig` package needs no dependency on `twig-fuzz` (which depends on
-//! `twig`). Vectors are written by `twig-fuzz drive` (`<out>/vectors.json`); replay them on their own
-//! with `twig-fuzz replay tests/vectors/fuzz crates/twig-fuzz/vectors`.
+//! The runner, the diff and the vector format are `tests/replay`.
 
 use std::path::Path;
 use std::time::Duration;
 
 #[allow(dead_code)]
-#[path = "../crates/twig-fuzz/src/kit/mod.rs"]
-mod kit;
+mod replay;
 
-use kit::vectors::{ReplayStatus, replay_files, vector_files};
+use replay::vectors::{ReplayStatus, replay_files, vector_files};
 
 /// The vectors with a `matches` pattern the default build's regex engine refuses, or whose error it words in its own way
 /// (reference/deviations.md).
@@ -49,10 +40,7 @@ const REGEX_DIALECT: &[&str] = &[];
 #[test]
 fn fuzz_regression_vectors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    for dir in ["tests/vectors/fuzz", "crates/twig-fuzz/vectors"] {
-        files.extend(vector_files(&root.join(dir)));
-    }
+    let files = vector_files(&root.join("tests/vectors/fuzz"));
     let replayed = replay_files(&files, Duration::from_secs(60));
     let mut failures = Vec::new();
     for r in &replayed {
@@ -85,8 +73,7 @@ fn fuzz_regression_vectors() {
     }
     assert!(
         failures.is_empty(),
-        "{} of {} fuzz regression vectors failed (`twig-fuzz replay --update` removes the markers of \
-         fixed vectors):\n{}",
+        "{} of {} fuzz regression vectors failed (remove the `known_mismatch` of a fixed one):\n{}",
         failures.len(),
         replayed.len(),
         failures.join("\n")

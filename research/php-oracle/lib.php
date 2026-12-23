@@ -241,10 +241,10 @@ function typed($v, array &$seen = [], int $depth = 0): array
  *          "props"          also for DateTimeInterface, DateTimeZone and DateInterval (not in
  *                           fixture_data.gen.php): get_object_vars(), so the properties their handlers write
  *                           into the table plus the dynamic properties the data code added, in table order
- *                           (twig-fuzz recreates the dynamic ones in their places, and createFromDateString()
+ *                           (tests/replay recreates the dynamic ones in their places, and createFromDateString()
  *                           intervals from their date_string)
  *          "wall"           DateInterval: true when add() and sub() use wall-clock time for its time part
- *                           (interval_is_wall(); twig-fuzz rebuilds the interval with that mode)
+ *                           (interval_is_wall(); tests/replay rebuilds the interval with that mode)
  * Like typed(), it calls __toString() and iterates CallbackFilterIterators and SplObjectStorages.
  */
 final class RichEncoder

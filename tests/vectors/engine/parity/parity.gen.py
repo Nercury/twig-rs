@@ -13,14 +13,13 @@ Regenerate from the repository root (Git Bash on Windows needs MSYS_NO_PATHCONV=
     python -I tests/vectors/engine/parity/parity.gen.py              # writes <topic>.gen.json
     python -I tests/vectors/engine/parity/parity.gen.py --record     # and records <topic>.json
 
-`--record` runs `twig-fuzz record` (TWIG_FUZZ, default `cargo run -q -p twig-fuzz --release --`), which sends each
-batch through the oracle (Docker image twig-oracle:3.31.1), one PHP process per case, and keeps the cases twig-rs
-can run; a case twig-rs renders differently is marked `known_mismatch` and needs a reason written by hand.
+`--record` runs research/php-oracle/tools/record-vectors.py, which sends each batch through the oracle (Docker image
+twig-oracle:3.31.1), one PHP process per case. A vector tests/engine_parity.rs then fails on is a bug to fix, or gets a
+`known_mismatch` with its reason by hand.
 """
 
 import json
 import os
-import shlex
 import subprocess
 import sys
 
@@ -475,7 +474,7 @@ DESCRIPTIONS = {
 def main():
     record = "--record" in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith("--")] or list(TOPICS)
-    fuzz = shlex.split(os.environ.get("TWIG_FUZZ", "cargo run -q -p twig-fuzz --release --"))
+    recorder = os.path.join("research", "php-oracle", "tools", "record-vectors.py")
     for topic in wanted:
         cases = TOPICS[topic]()
         for i, c in enumerate(cases):
@@ -487,7 +486,8 @@ def main():
         print(topic, len(cases), "cases")
         if record:
             out = os.path.join(OUT, topic + ".json")
-            subprocess.run(fuzz + ["record", gen, "--out", out, "--description", DESCRIPTIONS[topic]], check=True)
+            command = [sys.executable, "-I", recorder, gen, "--out", out, "--description", DESCRIPTIONS[topic]]
+            subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":

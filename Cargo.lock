@@ -553,17 +553,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "twig-fuzz"
-version = "0.2.0"
-dependencies = [
- "serde_json",
- "twig",
- "twig-date",
- "twig-test-support",
- "twig-value",
-]
-
-[[package]]
 name = "twig-pcre"
 version = "0.2.0"
 dependencies = [

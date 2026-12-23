@@ -34,8 +34,7 @@ Rocket example.
   passes are done (`research/benchmarks/README.md`: what changed, before/after numbers, the remaining hot spots).
 - No hosted CI for now (owner's decision): the local check list in `reference/conventions.md` (stable, MSRV 1.88,
   all features, docs, `cargo deny check`) replaces it.
-- Build time and size (research/pure-rust.md §4): the debug build of `twig-timelib`'s generated scanner (overflow
-  checks; step 3 of the simplification in the roadmap), `cc`'s `parallel` feature for PCRE2's 28 C files (12 s of a
+- Build time and size (research/pure-rust.md §4): `cc`'s `parallel` feature for PCRE2's 28 C files (12 s of a
   clean debug build), criterion 0.8's `alloca.c` in the dev graph, and the 35 integration test binaries of
   `twig` (470 s of compile units, 597 MB).
 
@@ -57,17 +56,12 @@ feature and selected by an environment (roadmap phase 6, "Simplification").
 
 ## Release
 
-0.2.0 is prepared (versions, crates.io and docs.rs metadata, per-crate licence files and READMEs, `CHANGELOG.md`, the
-README's installation section); `cargo package` builds the six published crates, each far below crates.io's 10 MB
-limit. Open:
+0.2.0 is prepared (versions, crates.io and docs.rs metadata, licence files, `CHANGELOG.md`, the README's installation
+section). Open:
 
-- Publishing needs the owner's go. Settled: the owner holds the `twig` name on crates.io, the `twig-*` names were
-  free on 2026-11-30, and the revived code is on `master` (the default branch; `revive` was fast-forwarded into it).
-  The owner prefers to delay the secondary crates where possible, but crates.io requires every dependency of `twig`
-  to be published, optional ones included: twig-unicode, twig-timelib, twig-value, twig-pcre and twig-date must go
-  first. Then `cargo publish` in dependency order (twig-unicode, twig-timelib, twig-value, twig-pcre,
-  twig-date, twig), date the CHANGELOG entry, tag `v0.2.0`, and update the README's status bullet and installation
-  section (`twig = "0.2"`).
-- Before publishing: steps 1 and 2 of the simplification in the roadmap (UTF-8 as the only charset, the legacy charsets
-  behind the `true-twig` feature). `twig-pcre` is an optional dependency and is still published before `twig`, after
-  `twig-value`, which it depends on.
+- Publishing needs the owner's go: `cargo publish` of `twig`, date the CHANGELOG entry, tag `v0.2.0`, and update the
+  README's status bullet and installation section (`twig = "0.2"`). The owner holds the name on crates.io.
+- Before publishing: steps 1 and 2 of the simplification in the roadmap (UTF-8 as the only charset; the sub-crates as
+  modules of `twig`, because they stay off crates.io and crates.io requires every dependency of a package to be on it).
+  The package then has the licences of all of them in its `license` field and must stay below crates.io's 10 MB:
+  the five crates' sources, PCRE2's C included, compress to about 1.8 MB beside the engine's 0.5 MB.

@@ -105,7 +105,7 @@ pub fn run_guarded(case: &Case, oracle: Option<&CaseResult>, timeout: Duration) 
     let owned_case = case.clone();
     let owned_oracle = oracle.cloned();
     let spawned = std::thread::Builder::new()
-        .name(format!("twig-fuzz {}", case.id))
+        .name(format!("replay {}", case.id))
         .stack_size(256 << 20)
         .spawn(move || {
             let outcome =

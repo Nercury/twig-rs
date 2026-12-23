@@ -32,7 +32,7 @@ allow = [
 ]
 
 [licenses.private]
-# The unpublished crates (twig-fuzz, twig-test-support) are checked too.
+# The unpublished crates (twig-test-support) are checked too.
 ignore = false
 
 [bans]

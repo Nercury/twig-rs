@@ -208,7 +208,6 @@ On Windows, a fast global allocator such as `mimalloc` helps; twig-rs does not c
 | `crates/twig-pcre` | (optional, feature `true-twig`) PCRE2 10.44 with PHP's `preg_match()` semantics |
 | `crates/twig-timelib`, `crates/twig-date` | timelib port with timezonedb 2026.6, PHP's `DateTime` family |
 | `crates/twig-test-support` | (development only) Twig's integration fixtures, PHP test classes |
-| `crates/twig-fuzz` | (development only) differential testing against PHP |
 | `tests/` | the fixture suite, ported PHPUnit tests, oracle-generated and fuzz regression vectors |
 | `benches/` | criterion benchmarks |
 | `plans/`, `reference/`, `research/` | open work, facts about the target, investigations |
@@ -219,11 +218,11 @@ PHP decides what is correct. [`research/php-oracle`](research/php-oracle/README.
 in Docker and answers JSON batches (render templates, evaluate PHP, run an upstream fixture). To change template
 behaviour:
 
-1. Reproduce the difference with [`twig-fuzz`](crates/twig-fuzz/src/lib.rs) (`cargo run -p twig-fuzz -- help`).
+1. Reproduce the difference: run the template through the oracle and through twig-rs.
 2. Port the fix from the upstream sources (Twig 3.31.1, php-src 8.5.13), keeping their algorithm and messages and
    citing them in doc comments ([`reference/conventions.md`](reference/conventions.md)).
-3. Pin the behaviour with oracle-generated vectors, in `tests/vectors/fuzz/`
-   ([rules](tests/vectors/fuzz/README.md)) or next to the tests.
+3. Pin the behaviour with vectors recorded from the oracle (`research/php-oracle/tools/record-vectors.py`,
+   [rules](tests/vectors/fuzz/README.md)).
 4. Run the local checks in [`reference/conventions.md`](reference/conventions.md): formatting, clippy, tests with
    and without `--all-features`, docs, the MSRV build, `cargo deny check`. There is no hosted CI. The tests do not
    need Docker.

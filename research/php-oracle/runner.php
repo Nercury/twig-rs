@@ -29,7 +29,7 @@
  *       "load_all": true,                // load every template first, in order, like the harness (default true)
  *       "errors": "collect" | "throw"    // PHP warnings/notices: collect (default) or throw \ErrorException
  *                                        // (PHPUnit 9 converts them to exceptions inside Twig's test suite)
- *       // optional, used by twig-fuzz (crates/twig-fuzz); without them nothing changes:
+ *       // optional, used by recorded vectors (tools/record-vectors.py); without them nothing changes:
  *       "templates_b64": {"x.twig": "/w=="}, // templates given as base64 (sources that are not valid UTF-8),
  *                                        //   added after "templates", replacing a template of the same name
  *       "test_classes": true,            // load tests/IntegrationTest.php first (declares TwigTestFoo & co.)
@@ -93,9 +93,9 @@
  * otherwise load the files the first run compiled, without their compile-time deprecations).
  *
  * --heartbeat: write "twig-oracle heartbeat" to stderr at start and "." after every case, so that a client can
- * tell a slow batch from a stuck one (twig-fuzz's oracle client does).
+ * tell a slow batch from a stuck one.
  *
- * Server mode (twig-fuzz's minimiser): `php runner.php --serve` reads one batch per line and writes its results
+ * Server mode: `php runner.php --serve` reads one batch per line and writes its results
  * as one line, until stdin closes. A fatal error ends the server after it printed that batch's results (the case
  * that died has "phase": "fatal", the cases after it "lost"). --pretty is ignored in server mode.
  */

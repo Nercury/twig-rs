@@ -18,7 +18,7 @@ echo '[{"fixture":"filters/abs.test","typed":true}]' | ./oracle.sh --pretty     
 From Git Bash on Windows keep `MSYS_NO_PATHCONV=1` (oracle.sh sets it) and write JSON batches to files instead of
 inline heredocs, which mangle backslashes.
 
-Optional "twig" case fields used by the differential-testing toolkit (`crates/twig-fuzz`; cases without them behave as
+Optional "twig" case fields for recorded vectors (`tools/record-vectors.py` writes them; cases without them behave as
 before): `templates_b64` (base64 template sources that are not valid UTF-8), `test_classes` (declare the helper
 classes of Twig's `tests/IntegrationTest.php` first), `typed_data` (return the rich typed tree of the evaluated data
 as `data`, the PHP/`CoreExtension` state after the data phase as `state`, and what the data code raised as
@@ -30,8 +30,7 @@ the main one: the templates `data_php` loads with `$twig->load()`, so that one t
 instead of stopping the data phase without typed data), and `tests`/`strict` in the sandbox `policy`. Batch option
 `"jobs": N` runs up to N isolated cases at a time. Isolated children get their case's own text from the batch (so
 `1e400` stays `INF`), and a case whose `config.cache` is a directory under `/tmp/` gets it emptied before it runs.
-`php runner.php --serve` reads one batch per line and answers with one line per batch (twig-fuzz's minimiser keeps one
-such container running); `--heartbeat` reports each finished case on stderr. The typed data trees also carry `props`
+`php runner.php --serve` reads one batch per line and answers with one line per batch; `--heartbeat` reports each finished case on stderr. The typed data trees also carry `props`
 (`get_object_vars()`) for date objects (and, like for any other object, for `DatePeriod`), and `"wall": true` for a
 `DateInterval` whose `add()`/`sub()` use wall-clock time (what `new DateInterval()` gives; PHP shows the mode nowhere
 else, so `interval_is_wall()` probes a clone of it, which keeps the mode, with one second as its whole length across a

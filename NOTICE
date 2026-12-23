@@ -22,7 +22,6 @@ contains:
   twig-timelib        MIT
   twig-date           BSD-3-Clause AND PHP-3.01 AND Zend-2.0
   twig-test-support   BSD-3-Clause AND PHP-3.01 AND Zend-2.0     (not published)
-  twig-fuzz           BSD-3-Clause                               (not published)
 
 Acknowledgments required by these licences:
 

@@ -6,7 +6,7 @@ decisions move to `plans/` and then into code.
 | Item | Purpose |
 |---|---|
 | [php-oracle/](php-oracle/) | Docker image with PHP 8.5.13 + Twig 3.31.1 that renders templates, evaluates PHP expressions, runs fixtures and Twig's own PHPUnit suite. The source of truth for behaviour. |
-| [fuzzing.md](fuzzing.md) | Differential fuzzing against the oracle (`crates/twig-fuzz`): how a round is run and triaged, what the six rounds of roadmap phase 5 found, the vectors that stay marked and the harness's open gaps. |
+| [fuzzing.md](fuzzing.md) | Differential fuzzing against the oracle, ended on 2026-12-23: what the six rounds of roadmap phase 5 and round 7 found, and the vectors that stay marked. |
 | [benchmarks/](benchmarks/) | Criterion results against PHP Twig 3.31.1 (with and without OPcache/JIT) on the same Docker host, before/after the profiling passes, how to re-run the comparison, remaining hot spots. |
 | [timelib-port/](timelib-port/) | How timelib 2022.17 was ported to pure Rust (re2rust scanners, embedded timezonedb), the C differential harness against PHP's own timelib, coverage and status. |
 | [stack.md](stack.md) | The native stack each recursion takes per level (parser, visitors, code generator, VM, value algorithms) before and after the stack growth, measured with `stack-probe/`, and what PHP does at the same depths. |

@@ -335,7 +335,8 @@ These are product decisions, not clean-ups: a template that uses one changes out
 
 ## 4. Build time, binary size, repository weight
 
-- **The slow unit of a debug build is the date scanner, and the cause is overflow checks.** A clean debug build of
+- **The slow unit of a debug build is the date scanner, and the cause is overflow checks.** (Fixed on 2026-12-23: a debug
+  build of `twig-timelib` went from 66 s to 6 s.) A clean debug build of
   `twig` took 89.9 s, of which `twig-timelib` 71.7 s (81 s in the review's run): its one generated `scan()`
   function has 5,895 overflow-checked operations on the cursor. With the generated file patched to the wrapping
   operations that two re2c settings would emit (`YYSKIP` and `YYLESSTHAN` in
@@ -390,6 +391,9 @@ ignored tests in the roadmap, comments naming a `pow.json` that became `math.jso
 `research/timelib-port/README.md`) was corrected in the commit after the one that added this note.
 
 ## 6. Open
+
+Answered by the owner on 2026-12-23: the sub-crates are internal, fuzzing ends, a template developed here need not run on
+PHP, and targets without stack switching get counters (`plans/roadmap.md`, phase 6).
 
 The owner decided on 2026-12-21, against the recommendations of 2.1 and 2.2: no C compiler in the default build,
 `matches` on the `regex` crate's syntax, UTF-8 as the only charset, PCRE2 and the legacy charsets kept behind a

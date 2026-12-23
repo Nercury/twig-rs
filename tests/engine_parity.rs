@@ -10,8 +10,7 @@
 //! errors of the generated PHP are the `compile_errors` topic of `tests/engine.rs`.
 //!
 //! The cases are the oracle-recorded vectors of `tests/vectors/engine/parity/<topic>.json` (the format of
-//! `tests/vectors/fuzz/README.md`), replayed with twig-fuzz's runner and diff (compiled into this test with `#[path]`,
-//! as `tests/fuzz_regressions.rs` does), allowing only the deviations of `reference/deviations.md` that twig-fuzz
+//! `tests/vectors/fuzz/README.md`), replayed with `tests/replay`, allowing only the deviations of `reference/deviations.md` it
 //! knows. A vector marked `known_mismatch` must still differ (a ratchet).
 //!
 //! Regenerate the batches (`<topic>.gen.json`) and record their results from the repository root (Git Bash on
@@ -25,10 +24,9 @@ use std::path::Path;
 use std::time::Duration;
 
 #[allow(dead_code)]
-#[path = "../crates/twig-fuzz/src/kit/mod.rs"]
-mod kit;
+mod replay;
 
-use kit::vectors::{ReplayStatus, replay_files, vector_files};
+use replay::vectors::{ReplayStatus, replay_files, vector_files};
 
 /// Replays the vector files of the directory; returns the failures.
 fn replay(dir: &Path) -> (usize, Vec<String>) {

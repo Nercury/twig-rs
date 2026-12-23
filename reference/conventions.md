@@ -22,9 +22,9 @@
   line checks it, and the main workspace's checks do not cover it.
 
   The default build must pass too: `cargo +stable test -p twig` and `cargo +stable clippy -p twig --all-targets`, without
-  features. (`--workspace` turns `true-twig` on, through twig-fuzz.) The comparisons with PHP use PCRE2 where it is
+  features. The comparisons with PHP use PCRE2 where it is
   compiled in; what differs without it is listed next to each (`REGEX_DIALECT`, `BUILD_KNOWN_FAILURES`). The test suite never
-  needs Docker; only regenerating oracle vectors and fuzzing do.
+  needs Docker; only recording oracle vectors does.
 - `unsafe` is forbidden workspace-wide except in `twig-pcre`, which wraps the PCRE2 C library.
 
 ## Crates and dependency direction
@@ -37,7 +37,6 @@ twig ──► twig-date ──► twig-value
   └ ─ ─► twig-pcre (optional, feature `true-twig`; needs a C compiler) ──► twig-value
 
 twig-test-support (dev only) ──► twig-value
-twig-fuzz (dev only)         ──► twig, twig-value, twig-date, twig-test-support
 ```
 
 - Nothing depends on `twig`. `twig-value` and the low-level crates (`twig-unicode`, `twig-timelib`) depend on

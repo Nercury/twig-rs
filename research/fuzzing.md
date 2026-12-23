@@ -1,59 +1,13 @@
 # Differential fuzzing
 
-How twig-rs is checked against the PHP oracle with generated templates: how a round runs, how its clusters are
-triaged, what the six rounds of roadmap phase 5 and the confirmation round of the second performance pass (round 7)
-found, what was fixed after them, and what the harness still cannot reach. The tool is documented in its crate
-(`crates/twig-fuzz`: `cargo doc -p twig-fuzz`, `twig-fuzz help`), the regression vectors in
-`tests/vectors/fuzz/README.md`, and the differences the diff accepts in `reference/deviations.md`.
+What differential fuzzing against the PHP oracle found: generated templates, rendered by twig-rs and by Twig on PHP, in the
+six rounds of roadmap phase 5 and the confirmation round of the second performance pass (round 7).
 
-## Running a round
-
-- A round covers the 12 families of `twig-fuzz generate`: expressions, callables, control, composition, escaping,
-  errors, formats, sandbox, whitespace, unicode, dynamic and structure. Since round 4 every family gets 15 seeds of
-  2,000 cases (30,000 per family, 360,000 in all): `twig-fuzz generate <family> --seed N --count 2000 --out
-  <batch.json>`, then `twig-fuzz drive <batch.json> --out <dir> --timeout-ms 15000`, with minimisation on and without
-  `--d2`, on a release build. (Rounds up to 7 ran with the `glibc-iconv` feature, whose crate has since been deleted: the
-  unicode family's cases with glibc's other charsets now end in the `unsupported-by-twig-rs` deviation.)
-- Seeds used so far: 7001-7005 (round 2), 9001-9010 (round 3), 9201-9215 (round 4), 11001-14015 (round 5),
-  15001-18015 (round 6), 19001-22015 (round 7), 25001-25013 (the smoke round of the harness fixes after round 6) and
-  23501-23512 (the sample after round 7's fixes; both below). Rounds 5 to 7 gave each group of three families a block
-  of its own: 11001-11015 for expressions, callables and control, 12001-12015 for composition, escaping and errors,
-  13001-13015 for formats, sandbox and whitespace, 14001-14015 for unicode, dynamic and structure, and the same layout
-  4000 higher in round 6 and 8000 higher in round 7. A new round takes seeds nobody used: the next blocks in this
-  layout start at 23001, but the third of them would repeat the smoke round's formats (25007), sandbox (25008, 25013)
-  and whitespace (25009) seeds.
-- The oracle image is not rebuilt by itself: `oracle.sh` and twig-fuzz build `twig-oracle:3.31.1` only when it is
-  missing. After a change to `research/php-oracle` (T23 changed `lib.php` after round 7), rebuild it (`docker build -t
-  twig-oracle:3.31.1 research/php-oracle`), and before a round check that it holds the files of the tree (`docker run
-  --rm twig-oracle:3.31.1 md5sum /oracle/lib.php /oracle/runner.php` against `md5sum` of the files).
-- Drives run in parallel: round 7 ran 8 at a time with `--jobs 4` on a 24-core machine, the 180 drives in 16 minutes.
-  A drive of 2,000 cases took 13 to 115 s; the families whose batches run a PHP process per case (composition,
-  escaping, sandbox, whitespace, unicode, dynamic, structure) take the longest.
-- Docker Desktop can fail a `docker run` by itself (round 7: `502 Bad Gateway` from its engine, Docker's status 125):
-  the drive then stops with status 2 and "the oracle could not be started", and is simply run again. A container that
-  dies under a batch that runs a PHP process per case is replaced by two that run its halves, which the drive's log
-  reports as an oracle incident.
-- A twig-rs run that exceeds `--timeout-ms` where PHP finished the case runs once more with the case's PHP time
-  limit (30 s unless the case sets one), so that a case that is only slow on a loaded machine is compared; the
-  drive's log, `report.md` and `report.json` (`second_runs`) name such cases. Round 6's probe `ctl-15014-925-sbx`
-  (`{% set str = [[false, loop], ...] %}` inside nested loops, printed through `_context|keys`: the walked
-  `_context` grows exponentially) took twig-rs about 14 s with the SandboxExtension registered (0.7 s without)
-  against the drive's 15 s, and PHP about 2 minutes, with identical output.
-- Before and after a round: `cargo +stable test --workspace --all-features --test fuzz_regressions`, `twig-fuzz
-  replay tests/vectors/fuzz crates/twig-fuzz/vectors` (every unmarked vector replays identically, every marked one
-  still differs) and `docker ps -a --filter name=twig-fuzz-` (no container left: the oracle client removes the
-  containers it gives up, `--rm` the others; see `crates/twig-fuzz/src/oracle.rs` for what a killed client leaves).
-- Count from the 180 drive reports (`report.json`): identical, deviations per rule, mismatches, clusters, not
-  comparable, unsupported. Record the tree (the commit, plus `git diff | sha256sum` while the change is not
-  committed). Compare the deviations per family and rule with the last round (below): a change beyond about 5% means
-  that a generator, the diff or the engine changed what the cases reach, unless the reach of the data explains it.
-  Fresh seeds alone can move a family by up to about 8% (round 7: composition 979 against 1,064); a batch of the last
-  round driven with the new tree tells the two apart, since it gives the last round's counts again unless something
-  changed.
-- To check an engine change in a setting the generators rarely vary, drive the counted batches again with that
-  setting changed. Round 6 re-drove the 86,934 expressions, callables and control cases that registered no
-  SandboxExtension with `"sandbox"` added to `extensions`: 182 cases had warnings only P43's array walk raises, and
-  all of them matched.
+**Ended on 2026-12-23** (owner's decision): the rounds had run dry, with one raw mismatch in 360,000 cases, and the default
+build now differs from PHP on purpose. The fuzzer (`crates/twig-fuzz`: 12 generators, the driver, the oracle client and the
+minimiser, 35,000 lines) is in the history up to commit 25d86f0, whose version of this note also says how to run a round.
+What stays: its regression vectors (`tests/vectors/fuzz`), the replay and diff (`tests/replay`), and the recorder for new
+vectors (`research/php-oracle/tools/record-vectors.py`).
 
 ## Triage
 
@@ -338,37 +292,3 @@ because the diff cannot accept a different line. Under `tests/vectors/fuzz/`: `e
 - Round 2's raw case `esc-7001-346` gets its CR from `trim(" \t\n\r\0\x0B")` (PHP's default trim list), and its
   error line moves from 8 to 9. Emulating that needs the line layout of the generated PHP (how many LFs Twig writes
   between a call and the next `// line N`), which twig-rs does not model. Revisit if real templates report it.
-
-## Open harness gaps
-
-- **Faults inside macros (errors family).** A macro body does not see the caller's context, so the faults that name
-  a data key literally (`min(empty)`, ...) test `null` there: deterministic, but not the error they were written for.
-  `random()`, which returns an unseeded number for `null`, writes the literal `[]` in such scopes since T18
-  (`Scope::surely()`, `Scope::maybe_null` in `crates/twig-fuzz/src/generators/errors.rs`).
-- **Fatal errors of the generated PHP (D3)** cannot be compared: PHP stops, the oracle reports a `FatalError`, and
-  the case is not comparable (rounds 4 to 7: 6, 8, 5 and 7 callables cases). `tests/engine.rs` (topic
-  `compile_errors`) checks the message of each one.
-- **T8. Typed data and environments the harness cannot express.** What the generators leave out because the harness
-  cannot rebuild or set it up. Checked again after round 6 (with the host API of `e55f314`): none of these is a gap
-  twig-fuzz can close alone; each needs PHP code to run, a class port in twig-test-support, support in the oracle's
-  runner (`research/php-oracle`) or an engine API, as noted:
-  - closures and resources (PHP code, process state), and TemplateWrappers of another environment (the typed tree
-    of `lib.php` records only the template name, and twig-rs now checks a wrapper against its environment, so the
-    tree would have to record which environment made it);
-  - `SimpleXMLElement` writes, `xpath()`, `addChild()`/`addAttribute()` and namespaces (twig-test-support throws
-    `... is not supported by twig-test-support`, which the diff reports as not comparable), and objects the data
-    derives from one document (the typed tree records each object's `asXML()`, and the factory rebuilds it as the
-    root of a document of its own, so `$sxe->child == $sxe` would differ);
-  - an `ArrayAccess` class outside `ARRAY_LIKE_CLASSES`, which needs a class port in twig-test-support first (so the
-    sandbox's property check of array keys is out of reach);
-  - a host object whose `count()` or iteration throws (a class port in twig-test-support), so the loop and `with`
-    bookkeeping of P36 has no vector for it;
-  - `render_sandboxed()` and `Twig\Sandbox\Sandbox`: the second environment is easy to build on both sides, but PHP's
-    error handler records the diagnostics of both environments in one sequence, and twig-rs collects them per
-    environment (`Environment::take_notices()`; twig-rs's `Sandbox` has an environment of its own), so their order
-    across the two cannot be compared without an API that shares one diagnostics sink between environments; the
-    oracle's plain environment does not register the `SandboxBridgeExtension` either;
-  - custom policy classes (PHP code);
-  - `config_php` and a callable `autoescape` (PHP code), a `FilesystemLoader` (lazy source paths; the runner takes
-    templates only as an `ArrayLoader`'s), and the integration environment (the twig-rs runner implements the plain
-    one).
