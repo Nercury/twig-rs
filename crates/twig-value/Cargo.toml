@@ -26,6 +26,9 @@ features = ["serde"]
 [features]
 # `serde::to_value` / `serde::to_array`: Rust data into PHP values through serde.
 serde = ["dep:serde"]
+# `BasicIconv`: PHP's `iconv()` for the legacy charsets (1,093 of glibc's names), 490 KB of a binary. Without it `iconv()`
+# knows UTF-8 only.
+legacy-charsets = []
 
 [dependencies]
 indexmap.workspace = true
@@ -36,6 +39,14 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
 # Optional (feature `serde`). Not the workspace entry, which adds `derive`: the library only needs the traits.
 serde = { version = "1", optional = true }
+
+[[test]]
+name = "charset_basic"
+required-features = ["legacy-charsets"]
+
+[[test]]
+name = "crosscheck"
+required-features = ["legacy-charsets"]
 
 [dev-dependencies]
 serde.workspace = true

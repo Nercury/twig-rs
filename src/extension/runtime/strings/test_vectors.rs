@@ -219,6 +219,9 @@ fn json_to_value(json: &Json) -> Value {
 
 /// The environment of a case: Twig's defaults, the case's config, the escaper visitor, then `customize`.
 fn environment(case: &Json, customize: &dyn Fn(&Environment, &Json)) -> Environment {
+    #[cfg(feature = "true-twig")]
+    let mut options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
     let mut options = EnvironmentOptions::default();
     for (key, value) in case.field("config").as_object() {
         match key.as_str() {
@@ -400,6 +403,13 @@ pub(super) fn run_topic(topic: &str, customize: &dyn Fn(&Environment, &Json)) {
         let id = case.field("id").as_str().unwrap_or_default();
         assert_eq!(expected.field("id").as_str(), Some(id), "result order");
         if let Some(problem) = run_case(case, expected, customize) {
+            // only the exact converter has charsets other than UTF-8 (reference/deviations.md)
+            if cfg!(not(feature = "true-twig"))
+                && problem.contains("charset ")
+                && problem.contains("is not supported by twig-rs")
+            {
+                continue;
+            }
             let templates: Vec<String> = case
                 .field("templates")
                 .as_object()

@@ -95,7 +95,8 @@ impl fmt::Display for Notice {
 pub struct EnvironmentOptions {
     /// `debug` (default `false`).
     pub debug: bool,
-    /// `charset` (default `UTF-8`); upper-cased like `setCharset()`, `UTF8` becomes `UTF-8`.
+    /// `charset` (default `UTF-8`, the only one the default [`iconv_backend`](Self::iconv_backend) knows); upper-cased like
+    /// `setCharset()`, `UTF8` becomes `UTF-8`.
     pub charset: String,
     /// `strict_variables` (default `false`).
     pub strict_variables: bool,
@@ -124,7 +125,7 @@ pub struct EnvironmentOptions {
     pub diagnostics: DiagnosticsPolicy,
     /// The charset converter, PHP's `iconv()`: what the `convert_encoding` filter, the escaping strategies under a
     /// charset other than UTF-8 and the other callables that convert from and to `charset` (`reverse`, `shuffle`,
-    /// `random`) call (twig-rs; default [`default_iconv_backend()`]). It stays the environment's for its whole life.
+    /// `random`) call. A `charset` it does not know is refused when a template loads (twig-rs; default [`default_iconv_backend()`]). It stays the environment's for its whole life.
     pub iconv_backend: Arc<dyn IconvBackend>,
     /// The regex engine of the `matches` operator (twig-rs; default [`RustRegex`], the syntax of the `regex` crate).
     /// It stays the environment's for its whole life.
@@ -134,7 +135,8 @@ pub struct EnvironmentOptions {
 #[cfg(feature = "true-twig")]
 impl EnvironmentOptions {
     /// The default options with the components that are exactly PHP's: PCRE2 for `matches`
-    /// ([`PcreRegex`](super::PcreRegex)). For templates that come from PHP and are not to be changed.
+    /// ([`PcreRegex`](super::PcreRegex)) and the charsets of PHP's `iconv()` ([`BasicIconv`](super::BasicIconv)). For
+    /// templates that come from PHP and are not to be changed.
     ///
     /// ```
     /// use twig::loader::ArrayLoader;
@@ -150,6 +152,7 @@ impl EnvironmentOptions {
     /// ```
     pub fn true_twig() -> Self {
         EnvironmentOptions {
+            iconv_backend: Arc::new(twig_value::builtins::string::BasicIconv),
             regex_engine: Arc::new(super::regex::PcreRegex),
             ..Self::default()
         }
@@ -159,13 +162,11 @@ impl EnvironmentOptions {
 /// The default of [`EnvironmentOptions::max_depth`].
 pub const DEFAULT_MAX_DEPTH: usize = 200;
 
-/// The default of [`EnvironmentOptions::iconv_backend`] (and of [`EscaperRuntime::new`]): twig-value's clean-room
-/// [`BasicIconv`](twig_value::builtins::string::BasicIconv), which converts UTF-8, UTF-16, UTF-32, UCS-2, UCS-4,
-/// ASCII, ISO-8859-1, the single-byte charsets, the CJK multi-byte charsets and ISO-2022-JP, -JP-2 and -KR, and throws
-/// `Error: iconv(): conversion of charset "X" is not supported by twig-rs` for the other charsets glibc knows
-/// (reference/deviations.md).
+/// The default of [`EnvironmentOptions::iconv_backend`] (and of [`EscaperRuntime::new`]):
+/// [`Utf8Iconv`](twig_value::builtins::string::Utf8Iconv), which knows UTF-8 only and throws
+/// `Error: iconv(): conversion of charset "X" is not supported by twig-rs` for any other charset.
 pub fn default_iconv_backend() -> Arc<dyn IconvBackend> {
-    Arc::new(twig_value::builtins::string::BasicIconv)
+    Arc::new(twig_value::builtins::string::Utf8Iconv)
 }
 
 impl Default for EnvironmentOptions {
@@ -225,6 +226,8 @@ struct Inner {
     classes: RwLock<KeyMap<ClassId>>,
     /// `auto_reload` (read on every load, so kept apart from the other options).
     auto_reload: AtomicBool,
+    /// The `charset` option names a charset the iconv backend does not know: no template loads.
+    charset_refused: AtomicBool,
     /// The compiled files (template class families) by class.
     programs: RwLock<IdMap<ClassId, Compiled>>,
     /// Template instances that `auto_reload` replaced since a template was last compiled again: kept alive until
@@ -641,6 +644,9 @@ impl Environment {
                 globals: Mutex::new(Globals::default()),
                 classes: RwLock::new(KeyMap::default()),
                 auto_reload: AtomicBool::new(auto_reload),
+                charset_refused: AtomicBool::new(
+                    !options.iconv_backend.knows(options.charset.as_bytes()),
+                ),
                 programs: RwLock::new(IdMap::default()),
                 retired: Mutex::new(Vec::new()),
                 templates: RwLock::new(IdMap::default()),
@@ -694,20 +700,32 @@ impl Environment {
     /// ```
     /// use std::sync::Arc;
     /// use twig::loader::ArrayLoader;
-    /// use twig::runtime::{BasicIconv, Environment, EnvironmentOptions};
-    /// use twig::value::Array;
+    /// use twig::runtime::{Environment, EnvironmentOptions, IconvBackend};
+    /// use twig::value::{Array, Diagnostics, PhpResult, PhpString};
     ///
-    /// // the clean-room converter, whatever the build's default is
+    /// /// UTF-8 to ISO-8859-1, whatever the names say.
+    /// #[derive(Debug)]
+    /// struct ToLatin1;
+    ///
+    /// impl IconvBackend for ToLatin1 {
+    ///     fn iconv_bytes(
+    ///         &self,
+    ///         _from: &[u8],
+    ///         _to: &[u8],
+    ///         string: &[u8],
+    ///         _diag: &mut dyn Diagnostics,
+    ///     ) -> PhpResult<Option<PhpString>> {
+    ///         let text = String::from_utf8_lossy(string);
+    ///         let bytes: Vec<u8> = text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect();
+    ///         Ok(Some(PhpString::from(bytes)))
+    ///     }
+    /// }
+    ///
     /// let env = Environment::with_options(
-    ///     ArrayLoader::new([
-    ///         ("utf16", "{{ 'é'|convert_encoding('UTF-16BE', 'UTF-8')|url_encode }}"),
-    ///         ("ebcdic", "{{ 'é'|convert_encoding('IBM930', 'UTF-8') }}"),
-    ///     ]),
-    ///     EnvironmentOptions { iconv_backend: Arc::new(BasicIconv), ..Default::default() },
+    ///     ArrayLoader::new([("index", "{{ 'é'|convert_encoding('ISO-8859-1', 'UTF-8')|url_encode }}")]),
+    ///     EnvironmentOptions { iconv_backend: Arc::new(ToLatin1), ..Default::default() },
     /// );
-    /// assert_eq!(env.render("utf16", Array::new())?, "%00%E9");
-    /// let error = env.render("ebcdic", Array::new()).unwrap_err().to_string();
-    /// assert!(error.contains(r#"iconv(): conversion of charset "IBM930" is not supported by twig-rs"#));
+    /// assert_eq!(env.render("index", Array::new())?, "%E9");
     /// # Ok::<(), twig::Error>(())
     /// ```
     pub fn iconv_backend(&self) -> Arc<dyn IconvBackend> {
@@ -798,8 +816,13 @@ impl Environment {
         Ok(None)
     }
 
-    /// Twig: `setCharset()`: upper case, `UTF8` → `UTF-8`.
+    /// Twig: `setCharset()`: upper case, `UTF8` → `UTF-8`. Templates fail to load under a charset the environment's
+    /// [`iconv_backend`](Self::iconv_backend) does not [know](IconvBackend::knows): any but UTF-8 by default.
     pub fn set_charset(&self, charset: &str) {
+        self.inner.charset_refused.store(
+            !self.inner.iconv.knows(charset.as_bytes()),
+            Ordering::Relaxed,
+        );
         write(&self.inner.options).charset = PhpString::from(normalize_charset(charset));
     }
 
@@ -1304,6 +1327,12 @@ impl Environment {
         reload: bool,
         compile: impl FnOnce(&Environment) -> Result<Compiled>,
     ) -> Result<Arc<Template>> {
+        if self.inner.charset_refused.load(Ordering::Relaxed) {
+            return Err(Error::runtime(format!(
+                "The charset \"{}\" of the environment is not supported by twig-rs: templates and data are UTF-8.",
+                self.charset()
+            )));
+        }
         let cached = read(&self.inner.templates).get(&(key, index)).cloned();
         let stale = match cached {
             Some(template) if !reload || self.is_current(&template) => {

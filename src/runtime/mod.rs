@@ -47,5 +47,8 @@ pub use sandbox::{
 };
 pub(crate) use template::{Blocks, TemplateObject};
 pub use template::{Template, TemplateWrapper};
-// The charset converters of `EnvironmentOptions::iconv_backend`: the trait and twig-value's clean-room converter.
-pub use twig_value::builtins::string::{BasicIconv, IconvBackend};
+// The charset converters of `EnvironmentOptions::iconv_backend`: the trait, UTF-8 only and, with the `true-twig` feature,
+// twig-value's clean-room converter.
+#[cfg(feature = "true-twig")]
+pub use twig_value::builtins::string::BasicIconv;
+pub use twig_value::builtins::string::{IconvBackend, Utf8Iconv};

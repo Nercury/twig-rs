@@ -364,7 +364,26 @@ fn values_that_are_not_strings() {
         escape(&runtime, Value::from(""), "nope", None, false),
         Value::from("")
     );
-    // a failed iconv() returns false
+    // a charset the runtime's converter does not know
+    let error = runtime
+        .escape(
+            Value::from("<"),
+            b"html",
+            Some(b"ISO-8859-1"),
+            false,
+            &mut twig_value::Ignore,
+        )
+        .unwrap_err();
+    assert!(
+        format!("{error:?}").contains("is not supported by twig-rs"),
+        "{error:?}"
+    );
+}
+
+#[cfg(feature = "true-twig")]
+#[test]
+fn a_failed_iconv_returns_false() {
+    let runtime = EscaperRuntime::with_iconv_backend("UTF-8", Arc::new(crate::runtime::BasicIconv));
     let mut diag: Vec<Diagnostic> = Vec::new();
     assert_eq!(
         runtime

@@ -8,6 +8,7 @@
 //! (see the vectors in tests/vectors/string/charset_basic). The other single-byte charsets are tables measured in the
 //! oracle (`codepage`).
 
+use super::super::iconv::{Utf8Sequence, utf8_sequence};
 use super::codepage::Codepage;
 use super::engine::CHUNK;
 use super::iso2022::{self, Iso2022};
@@ -348,36 +349,14 @@ fn unit32(c: u32, big: bool) -> Encoded {
 /// the end of the input is incomplete when every byte present is a continuation byte, else invalid; an invalid
 /// sequence is skipped one byte at a time.
 fn decode_utf8(input: &[u8]) -> Decoded {
-    const INVALID: Decoded = Decoded::Invalid {
-        len: 1,
-        silent: false,
-    };
-    let b0 = input[0];
-    let (need, min, init) = match b0 {
-        0x00..=0x7F => return Decoded::Char(u32::from(b0), 1),
-        0xC2..=0xDF => (1, 0x80, u32::from(b0 & 0x1F)),
-        0xE0..=0xEF => (2, 0x800, u32::from(b0 & 0x0F)),
-        0xF0..=0xF7 => (3, 0x1_0000, u32::from(b0 & 0x07)),
-        0xF8..=0xFB => (4, 0x20_0000, u32::from(b0 & 0x03)),
-        0xFC..=0xFD => (5, 0x400_0000, u32::from(b0 & 0x01)),
-        _ => return INVALID,
-    };
-    let available = input.len() - 1;
-    for &b in &input[1..=need.min(available)] {
-        if b & 0xC0 != 0x80 {
-            return INVALID;
-        }
+    match utf8_sequence(input) {
+        Utf8Sequence::Char(c, len) => Decoded::Char(c, len),
+        Utf8Sequence::Invalid => Decoded::Invalid {
+            len: 1,
+            silent: false,
+        },
+        Utf8Sequence::Incomplete => Decoded::Incomplete,
     }
-    if available < need {
-        return Decoded::Incomplete;
-    }
-    let c = input[1..=need]
-        .iter()
-        .fold(init, |acc, &b| (acc << 6) | u32::from(b & 0x3F));
-    if c < min || (0xD800..=0xDFFF).contains(&c) {
-        return INVALID;
-    }
-    Decoded::Char(c, need + 1)
 }
 
 fn read16(input: &[u8], big: bool) -> u16 {

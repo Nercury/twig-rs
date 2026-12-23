@@ -2,7 +2,7 @@
 //! tables of `TWIG/tests/Runtime/EscaperRuntimeTest.php` and of `TWIG/tests/FileExtensionEscapingStrategyTest.php`,
 //! and oracle vectors (`tests/vectors/escaper/strategies.json`: `EscaperRuntime::escape()` for single bytes,
 //! characters, invalid UTF-8 and random strings with every strategy and many charsets; `guess()` for template names).
-//! The charset conversions go through the default iconv backend (`twig::runtime::default_iconv_backend()`).
+//! With the `true-twig` feature the vectors' other charsets go through `BasicIconv`; without it they are refused.
 //!
 //! The `Markup`, safe-class and custom-escaper cases of `EscaperRuntimeTest.php` belong to the `escape` filter's
 //! runtime, which is built on these functions.
@@ -18,7 +18,7 @@ use twig::escaper::{
     self, EscapeError, Strategy, escape, escape_css, escape_html, escape_html_attr, escape_js,
     escape_url, guess, implied_strategies, invalid_strategy_message,
 };
-use twig::runtime::{BasicIconv, default_iconv_backend};
+use twig::runtime::Utf8Iconv;
 use twig_value::{Diagnostic, Ignore};
 
 /// `(new EscaperRuntime())->escape($string, $strategy)` for a string, with the default `UTF-8` charset.
@@ -28,7 +28,7 @@ fn esc(string: &str, strategy: &str) -> String {
         string.as_bytes(),
         strategy,
         b"UTF-8",
-        &BasicIconv,
+        &Utf8Iconv,
         &mut Ignore,
     )
     .expect("no error")
@@ -313,7 +313,7 @@ fn implied_strategies_match_escaper_runtime() {
 #[test]
 fn invalid_utf8_is_a_runtime_error() {
     for escape_fn in [escape_js, escape_css] {
-        let error = escape_fn(b"a\xFF", b"UTF-8", &BasicIconv, &mut Ignore).unwrap_err();
+        let error = escape_fn(b"a\xFF", b"UTF-8", &Utf8Iconv, &mut Ignore).unwrap_err();
         assert!(matches!(error, EscapeError::InvalidUtf8));
         assert_eq!(
             error.to_string(),
@@ -321,12 +321,12 @@ fn invalid_utf8_is_a_runtime_error() {
         );
     }
     assert!(matches!(
-        escape_html_attr(b"\xC3", b"UTF-8", true, &BasicIconv, &mut Ignore),
+        escape_html_attr(b"\xC3", b"UTF-8", true, &Utf8Iconv, &mut Ignore),
         Err(EscapeError::InvalidUtf8)
     ));
     // `html` substitutes invalid sequences, `url` encodes bytes
     assert_eq!(
-        escape_html(b"a\xFF", b"UTF-8", &BasicIconv, &mut Ignore)
+        escape_html(b"a\xFF", b"UTF-8", &Utf8Iconv, &mut Ignore)
             .unwrap()
             .unwrap()
             .as_bytes(),
@@ -369,19 +369,13 @@ fn guesses_strategies_from_file_names() {
 
 // ---- oracle vectors -------------------------------------------------------------------------------------------------
 
-/// Charsets of the vectors whose `iconv()` conversions the default backend does not convert (it throws
-/// `iconv(): conversion of charset "X" is not supported by twig-rs`, reference/deviations.md): none (the clean-room
-/// converter handles the vectors' Big5, Shift_JIS, EUC-JP and GB 2312 too; MacRoman is a name glibc does not know).
-const UNSUPPORTED_ICONV_CHARSETS: &[&str] = &[];
-
-/// How many cases of the vectors the default backend cannot convert (see
-/// [`UNSUPPORTED_ICONV_CHARSETS`]).
-const UNSUPPORTED_CASES: usize = 0;
-
 #[test]
 fn strategy_vectors() {
     let vectors = Json::load_vectors("escaper/strategies.json");
-    let iconv = default_iconv_backend();
+    #[cfg(feature = "true-twig")]
+    let iconv = twig::runtime::BasicIconv;
+    #[cfg(not(feature = "true-twig"))]
+    let iconv = Utf8Iconv;
     let mut failures = Vec::new();
     let mut checked = 0;
     let mut unsupported = 0;
@@ -395,11 +389,12 @@ fn strategy_vectors() {
             &string,
             strategy,
             charset.as_bytes(),
-            &*iconv,
+            &iconv,
             &mut diagnostics,
         );
         if let Err(EscapeError::Php(error)) = &result
-            && UNSUPPORTED_ICONV_CHARSETS.contains(&charset)
+            && cfg!(not(feature = "true-twig"))
+            && !charset.eq_ignore_ascii_case("UTF-8")
             && error.to_string().contains("is not supported by twig-rs")
         {
             unsupported += 1;
@@ -441,10 +436,6 @@ fn strategy_vectors() {
             ));
         }
     }
-    assert_eq!(
-        unsupported, UNSUPPORTED_CASES,
-        "cases that need iconv charsets the build does not convert"
-    );
     assert_eq!(checked + unsupported, 31008, "the vectors have 31008 cases");
     // the first failures of each charset and strategy
     let mut shown: Vec<String> = Vec::new();

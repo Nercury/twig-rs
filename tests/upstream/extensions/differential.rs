@@ -179,6 +179,12 @@ fn escape_matrix() {
         let strategy = case.field("strategy").as_str().unwrap();
         let charset = case.field("charset").as_str();
         let autoescape = case.field("autoescape") == &Json::Bool(true);
+        #[cfg(feature = "true-twig")]
+        let runtime = EscaperRuntime::with_iconv_backend(
+            "UTF-8",
+            std::sync::Arc::new(twig::runtime::BasicIconv),
+        );
+        #[cfg(not(feature = "true-twig"))]
         let runtime = EscaperRuntime::default();
         runtime.set_escaper("foo", custom_escaper());
         let result = runtime.escape(
@@ -192,6 +198,14 @@ fn escape_matrix() {
             "escape({}, {strategy:?}, {charset:?}, {autoescape})",
             describe(&value)
         );
+        // only the exact converter has charsets other than UTF-8 (reference/deviations.md)
+        if cfg!(not(feature = "true-twig"))
+            && charset.is_some_and(|c| c != "UTF-8")
+            && let Err(error) = &result
+            && format!("{error:?}").contains("is not supported by twig-rs")
+        {
+            continue;
+        }
         match (case.get("result"), result) {
             (Some(expected), Ok(actual)) if matches(expected, &actual, &objects) => {}
             (None, Err(error)) => {

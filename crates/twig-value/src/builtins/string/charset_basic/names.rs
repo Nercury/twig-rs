@@ -1,15 +1,7 @@
-//! Charset names the way glibc's `iconv_open()` reads them in the oracle (all of it observed black-box, see
-//! tests/vectors/string/charset_basic/names.gen.php):
-//!
-//! - a name is `A`, `A/B` or `A/B/C`, split at the first two slashes; `A/B` names the charset (glibc lists a few as
-//!   `A/B/`, for example `ISO-10646/UCS4/`), `C` is the suffix of error handlers (only read for the target);
-//! - trailing commas and white space are removed from `B`, and from `A` when nothing else is left of `B`; then every
-//!   byte other than ASCII letters, digits and `-.:_,` is dropped and letters are upper-cased (so a comma before a
-//!   dropped byte stays, and a `B` of dropped bytes only leaves `A` as it is);
-//! - an empty `A` and `B` mean the locale's charset, UTF-8 under the oracle's `LC_CTYPE=C.UTF-8`;
-//! - the suffix is a list separated by `,` and `/`; an item `TRANSLIT` or `IGNORE` (any case, followed by nothing
-//!   but white space) turns the handler on, anything else is ignored.
+//! The charset names glibc knows in the oracle (`name_table.rs`), looked up by the key and the suffix
+//! [`parse_name`] reads.
 
+use super::super::iconv::{NameText, parse_name};
 use super::codec::Charset;
 use super::name_table::NAMES;
 
@@ -37,20 +29,11 @@ pub(crate) struct Name {
 
 /// Parses a charset name as glibc does (the bytes up to the first NUL, which is all C sees).
 pub(crate) fn parse(name: &[u8]) -> Name {
-    let (a, rest) = split_slash(name);
-    let (b, suffix) = rest.map_or((&[][..], None), split_slash);
-    let b = trim_end(b, b",");
-    let key = if b.is_empty() {
-        normalize(trim_end(a, b","))
-    } else {
-        let mut key = normalize(a);
-        let b = normalize(b);
-        if !b.is_empty() {
-            key.push(b'/');
-            key.extend_from_slice(&b);
-        }
-        key
-    };
+    let NameText {
+        key,
+        translit,
+        ignore,
+    } = parse_name(name);
     let lookup = if key.is_empty() {
         Lookup::Supported(Charset::Utf8)
     } else {
@@ -59,45 +42,11 @@ pub(crate) fn parse(name: &[u8]) -> Name {
             Err(_) => Lookup::Unknown,
         }
     };
-    let (mut translit, mut ignore) = (false, false);
-    for item in suffix
-        .unwrap_or_default()
-        .split(|&b| b == b',' || b == b'/')
-    {
-        let item = trim_end(item, b"");
-        translit |= item.eq_ignore_ascii_case(b"TRANSLIT");
-        ignore |= item.eq_ignore_ascii_case(b"IGNORE");
-    }
     Name {
         lookup,
         translit,
         ignore,
     }
-}
-
-fn split_slash(s: &[u8]) -> (&[u8], Option<&[u8]>) {
-    match memchr::memchr(b'/', s) {
-        Some(i) => (&s[..i], Some(&s[i + 1..])),
-        None => (s, None),
-    }
-}
-
-/// `s` without trailing white space (C's `isspace()`) and bytes of `also`.
-fn trim_end<'a>(s: &'a [u8], also: &[u8]) -> &'a [u8] {
-    let end = s
-        .iter()
-        .rposition(|b| {
-            !matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') && !also.contains(b)
-        })
-        .map_or(0, |i| i + 1);
-    &s[..end]
-}
-
-fn normalize(part: &[u8]) -> Vec<u8> {
-    part.iter()
-        .filter(|&&b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':' | b'_' | b','))
-        .map(u8::to_ascii_uppercase)
-        .collect()
 }
 
 #[cfg(test)]

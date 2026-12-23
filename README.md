@@ -2,8 +2,9 @@
 
 twig-rs renders [Twig](https://twig.symfony.com/) templates exactly like **Twig 3.31.1 on PHP 8.5.13**: the same
 output bytes, error messages, autoescaping and sandbox, so templates from PHP projects work unchanged, except for the
-patterns of `matches` ([porting templates](src/guide/porting_templates.md)). Data, filters, functions, loaders and
-security policies are written in Rust; no PHP is involved. See [Compatibility](#compatibility) for what "exactly" covers.
+patterns of `matches` and charsets other than UTF-8 ([porting templates](src/guide/porting_templates.md)). Data, filters,
+functions, loaders and security policies are written in Rust; no PHP is involved. See [Compatibility](#compatibility) for
+what "exactly" covers.
 
 ## Installation
 
@@ -16,7 +17,7 @@ twig = { git = "https://github.com/Nercury/twig-rs" }
 
 - Needs Rust 1.88 or newer, and no C compiler.
 - The first debug build takes about a minute and a half (measured on a 24-thread machine).
-- A release hello world is about 7.1 MB, mostly date, Unicode and charset tables.
+- A release hello world is about 6.6 MB, mostly date and Unicode tables.
 - The `serde` feature is on by default; `default-features = false` leaves it out.
 
 ## A first template
@@ -169,7 +170,7 @@ fn main() {
 | `matches` | the syntax of Rust's `regex` crate; PCRE2 10.44, as bundled with PHP, with the `true-twig` feature ([porting templates](src/guide/porting_templates.md)) |
 | timelib, timezonedb (dates) | 2022.17, 2026.6 |
 | Unicode (mbstring case mapping) | 17.0 |
-| iconv (`convert_encoding`, escaping charsets) | glibc 2.41 (see [Charsets](#charsets)) |
+| Charsets | UTF-8; those of glibc 2.41's `iconv()` with the `true-twig` feature ([Charsets](#charsets)) |
 
 "The same" means output bytes, error classes and messages with template names and lines, and PHP warnings and
 deprecations. All 500 runnable cases of Twig 3.31.1's integration fixtures pass, and Twig's behaviour-level PHPUnit
@@ -180,11 +181,10 @@ image: [`reference/target.md`](reference/target.md).
 
 ### Charsets
 
-Charset conversion (the `convert_encoding` filter, escaping with a non-UTF-8 `charset`) matches PHP's `iconv()` on
-glibc for 1,093 of glibc's 1,180 charset names: the UTF and UCS charsets, ASCII, ISO-8859-1, 218 other single-byte
-charsets, the CJK multi-byte charsets and ISO-2022-JP, -JP-2 and -KR. The rest (ISO-2022-CN, UTF-7, JIS X 0213, the
-EBCDIC double-byte codepages, ...) fail with `iconv(): conversion of charset "X" is not supported by twig-rs`. A
-converter can also be set per environment with `EnvironmentOptions::iconv_backend`.
+Templates, data and output are UTF-8. Another `charset` option, `escape('html', 'ISO-8859-1')` or
+`convert_encoding('UTF-16', ...)` fails with an error that names the charset. The `true-twig` feature has the converter for
+1,093 of the 1,180 charset names PHP's `iconv()` knows on glibc
+([porting templates](src/guide/porting_templates.md#charsets)).
 
 ## Performance
 

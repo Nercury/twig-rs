@@ -10,7 +10,7 @@ twig = { git = "https://github.com/Nercury/twig-rs" }
 ```
 
 Building needs Rust 1.88 or newer and no C compiler. The first build compiles the date and Unicode tables and takes a
-minute or two; a hello-world binary in release mode is about 7.1 MB, mostly those tables. The `serde` feature is on by
+minute or two; a hello-world binary in release mode is about 6.6 MB, mostly those tables. The `serde` feature is on by
 default (see [data]); `true-twig` is for [templates from PHP](crate::guide::porting_templates) with PCRE patterns that
 must not change.
 

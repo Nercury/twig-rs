@@ -57,18 +57,16 @@ mod translit;
 #[rustfmt::skip]
 mod translit_table;
 
+use super::iconv::{ILLEGAL, INCOMPLETE, c_str, names_too_long, php_check_ignore, unsupported};
 use codec::Charset;
 use engine::{Converter, Status};
 use names::Lookup;
 
 use crate::diag::Diagnostics;
-use crate::error::{PhpError, PhpResult};
+use crate::error::PhpResult;
 use crate::param::{self, Arg};
 use crate::string::PhpString;
 use crate::value::Value;
-
-/// `ICONV_CSNMAXLEN` (PHPSRC/ext/iconv/php_iconv.h): charset names must be shorter.
-const ICONV_CSNMAXLEN: usize = 64;
 
 /// PHP's `iconv(string $from_encoding, string $to_encoding, string $string): string|false`; `None` is `false`.
 ///
@@ -120,10 +118,7 @@ pub fn iconv_bytes(
     string: &[u8],
     diag: &mut dyn Diagnostics,
 ) -> PhpResult<Option<PhpString>> {
-    if from.len() >= ICONV_CSNMAXLEN || to.len() >= ICONV_CSNMAXLEN {
-        diag.warn(format!(
-            "iconv(): Encoding parameter exceeds the maximum allowed length of {ICONV_CSNMAXLEN} characters"
-        ))?;
+    if names_too_long(from, to, diag)? {
         return Ok(None);
     }
     // C sees the names up to their first NUL
@@ -160,11 +155,11 @@ pub fn iconv_bytes(
     match php_iconv_string(string, &mut converter, php_check_ignore(out_charset)) {
         Ok(out) => Ok(Some(PhpString::from(out))),
         Err(Status::Incomplete) => {
-            diag.notice("iconv(): Detected an incomplete multibyte character in input string")?;
+            diag.notice(INCOMPLETE)?;
             Ok(None)
         }
         Err(Status::Illegal) => {
-            diag.notice("iconv(): Detected an illegal character in input string")?;
+            diag.notice(ILLEGAL)?;
             Ok(None)
         }
         Err(Status::Unsupported) => Err(unsupported(out_charset)),
@@ -217,13 +212,6 @@ fn php_iconv_string(
     }
 }
 
-/// `_php_check_ignore()` (PHPSRC/ext/iconv/iconv.c, compiled in because glibc's //IGNORE makes `iconv()` fail):
-/// whether the target name ends in `//IGNORE` or `//IGNORE//TRANSLIT`, case-sensitively.
-fn php_check_ignore(charset: &[u8]) -> bool {
-    (charset.len() >= 9 && charset.ends_with(b"//IGNORE"))
-        || (charset.len() >= 19 && charset.ends_with(b"//IGNORE//TRANSLIT"))
-}
-
 /// A conversion glibc does with a module of its own instead of through its internal UCS-4. Found black-box by
 /// `direct.gen.php`, which compares the conversions between every two charsets converted with tables with the
 /// composition of the two charsets' conversions.
@@ -252,20 +240,6 @@ fn direct_module(from: Charset, to: Charset) -> Option<Direct> {
         .iter()
         .find(|&&(f, t, _)| f == from && t == to)
         .map(|(_, _, bytes)| Direct::Bytes(bytes))
-}
-
-/// The bytes before the first NUL.
-fn c_str(s: &[u8]) -> &[u8] {
-    memchr::memchr(0, s).map_or(s, |end| &s[..end])
-}
-
-/// The `Error` for a charset glibc knows but twig-rs does not convert (reference/deviations.md).
-fn unsupported(charset: &[u8]) -> PhpError {
-    PhpError::error(PhpString::concat(&[
-        b"iconv(): conversion of charset \"",
-        charset,
-        b"\" is not supported by twig-rs",
-    ]))
 }
 
 #[cfg(test)]

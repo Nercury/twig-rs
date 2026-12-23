@@ -12,8 +12,8 @@
 //! `CoreExtension`) runs in the unit tests of `src/extension/runtime/misc`.
 //!
 //! A case marked `pending` depends on work outside the misc callables (named in the marker); it may fail, and is
-//! listed on stderr when it passes. The cases of `ICONV_UNSUPPORTED_IN_THIS_BUILD` expect the error for a charset the
-//! default iconv backend does not convert.
+//! listed on stderr when it passes. Without the `true-twig` feature, a case that needs a charset other than
+//! UTF-8 may fail with the error that refuses it.
 //!
 //! Comparison rules for what twig-rs cannot reproduce (reference/deviations.md): object handles (`#N` in dumps) are
 //! not compared, and PHP's `, called in <file> on line N` suffix of userland `TypeError`s and the ` in <file> on line
@@ -263,10 +263,20 @@ fn value(env: &Environment, json: &Json) -> Value {
 
 // ---- running a case ----------------------------------------------------------------------------------------------
 
+/// The options the comparison with PHP starts from: the exact components where they are compiled in
+/// ([`EnvironmentOptions::true_twig`]), else the defaults.
+fn php_options() -> EnvironmentOptions {
+    #[cfg(feature = "true-twig")]
+    let options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
+    let options = EnvironmentOptions::default();
+    options
+}
+
 /// The environment of a case: `new Environment(new ArrayLoader($templates), $config)` plus its extensions, globals,
 /// PHP default timezone and the test classes.
 fn environment(case: &Json) -> Environment {
-    let mut options = EnvironmentOptions::default();
+    let mut options = php_options();
     for (key, value) in case.field("config").as_object() {
         match key.as_str() {
             "autoescape" => {
@@ -475,23 +485,12 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     }
 }
 
-/// The cases that convert through a charset beyond the default iconv backend: they must fail with twig-rs's
-/// `iconv(): conversion of charset "X" is not supported by twig-rs` (reference/deviations.md) instead of giving PHP's
-/// result. None now.
-const ICONV_UNSUPPORTED_IN_THIS_BUILD: &[&str] = &[];
-
-/// For a case of [`ICONV_UNSUPPORTED_IN_THIS_BUILD`]: why its outcome is wrong, `None` when it failed with the
-/// unsupported-charset error.
-fn iconv_unsupported_problem(id: &str, problem: Option<String>) -> Option<String> {
-    match problem {
-        Some(problem) if problem.contains("is not supported by twig-rs") => None,
-        Some(problem) => Some(format!(
-            "{problem} (expected the error for a charset this build does not convert)"
-        )),
-        None => Some(format!(
-            "{id} matches the oracle now: remove it from ICONV_UNSUPPORTED_IN_THIS_BUILD"
-        )),
-    }
+/// Whether a difference from the oracle is the refusal of a charset other than UTF-8, which only the exact converter of
+/// the `true-twig` feature has (reference/deviations.md).
+fn refuses_charset(problem: &str) -> bool {
+    cfg!(not(feature = "true-twig"))
+        && problem.contains("charset ")
+        && problem.contains("is not supported by twig-rs")
 }
 
 /// Runs every case of a topic and fails with the list of mismatches (pending cases may fail).
@@ -511,8 +510,8 @@ fn run_topic(topic: &str) {
         let id = case.field("id").as_str().unwrap_or_default();
         assert_eq!(expected.field("id").as_str(), Some(id), "result order");
         let mut problem = run_case(case, expected);
-        if ICONV_UNSUPPORTED_IN_THIS_BUILD.contains(&id) {
-            problem = iconv_unsupported_problem(id, problem);
+        if problem.as_deref().is_some_and(refuses_charset) {
+            problem = None;
         }
         match (problem, case.get("pending")) {
             (Some(problem), None) => {

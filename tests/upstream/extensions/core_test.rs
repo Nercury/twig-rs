@@ -266,13 +266,16 @@ fn test_random_function_of_empty_array_throws_exception() {
 }
 
 /// The charset of `CoreExtension::random()`/`reverse()` is the environment's (`needs_charset`).
+#[cfg(feature = "true-twig")]
 fn iso_8859_1() -> EnvironmentOptions {
     EnvironmentOptions {
         charset: "ISO-8859-1".to_owned(),
+        iconv_backend: Arc::new(twig::runtime::BasicIconv),
         ..options()
     }
 }
 
+#[cfg(feature = "true-twig")]
 #[test]
 fn test_random_function_on_non_utf8_string() {
     // iconv('UTF-8', 'ISO-8859-1', 'Äé')
@@ -290,6 +293,7 @@ fn test_random_function_on_non_utf8_string() {
     }
 }
 
+#[cfg(feature = "true-twig")]
 #[test]
 fn test_reverse_filter_on_non_utf8_string() {
     let input = Value::from(&b"\xC4\xE9"[..]);
@@ -934,6 +938,11 @@ fn random_called_directly() {
         error.to_string(),
         "The \"random\" function cannot pick from an empty sequence or mapping."
     );
+}
+
+#[cfg(feature = "true-twig")]
+#[test]
+fn random_and_reverse_called_directly_under_another_charset() {
     // testRandomFunctionOnNonUTF8String: `CoreExtension::random('ISO-8859-1', $text)`
     let iso = env_with(&[], iso_8859_1());
     for _ in 0..30 {

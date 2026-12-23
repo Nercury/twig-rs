@@ -126,9 +126,19 @@ fn json_encode_filter() -> TwigFilter {
     TwigFilter::new("json_encode", Some(callable), FilterOptions::default())
 }
 
+/// The options the comparison with PHP starts from: the exact components where they are compiled in
+/// ([`EnvironmentOptions::true_twig`]), else the defaults.
+fn php_options() -> EnvironmentOptions {
+    #[cfg(feature = "true-twig")]
+    let options = EnvironmentOptions::true_twig();
+    #[cfg(not(feature = "true-twig"))]
+    let options = EnvironmentOptions::default();
+    options
+}
+
 /// The environment a case asks for (`"env": "plain"`): Twig's defaults plus the case's config.
 fn environment(case: &Json) -> Environment {
-    let mut options = EnvironmentOptions::default();
+    let mut options = php_options();
     for (key, value) in case.field("config").as_object() {
         match key.as_str() {
             "autoescape" => {
@@ -298,6 +308,14 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     }
 }
 
+/// Whether a difference from the oracle is the refusal of a charset other than UTF-8, which only the exact converter of
+/// the `true-twig` feature has (reference/deviations.md).
+fn refuses_charset(problem: &str) -> bool {
+    cfg!(not(feature = "true-twig"))
+        && problem.contains("charset ")
+        && problem.contains("is not supported by twig-rs")
+}
+
 /// Runs every case of a topic and fails with the list of mismatches.
 fn run_topic(topic: &str) {
     let cases = Json::load_vectors(&format!("callables/arrays/{topic}.gen.json"));
@@ -313,7 +331,7 @@ fn run_topic(topic: &str) {
     for (case, expected) in cases.iter().zip(results) {
         let id = case.field("id").as_str().unwrap_or_default();
         assert_eq!(expected.field("id").as_str(), Some(id), "result order");
-        if let Some(problem) = run_case(case, expected) {
+        if let Some(problem) = run_case(case, expected).filter(|p| !refuses_charset(p)) {
             let template = case
                 .field("templates")
                 .field("index.twig")

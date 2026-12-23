@@ -15,13 +15,14 @@ template name and line, and the same PHP warnings and deprecations. PHP running 
 all runnable cases of Twig's integration fixtures pass, Twig's behaviour-level PHPUnit tests are ported, and
 differential fuzzing compares the two on generated templates and data.
 
-One thing is another by decision: the patterns of `matches` have the syntax of Rust's `regex` crate, and a template from
-PHP may have to change them ([porting templates](crate::guide::porting_templates)).
+Two things are different by decision: the patterns of `matches` have the syntax of Rust's `regex` crate, and UTF-8 is the
+only charset. What a template from PHP may have to change is a page of its own ([porting
+templates](crate::guide::porting_templates)).
 
 What else cannot or deliberately does not match is listed, with what twig-rs does instead, in
 [`reference/deviations.md`](https://github.com/Nercury/twig-rs/blob/master/reference/deviations.md): messages
 that would show PHP internals (generated class files, closure file names, object handle numbers), unseeded
-randomness, recursion limits, the charsets twig-rs does not convert yet, and host APIs that have no PHP
+randomness, recursion limits, and host APIs that have no PHP
 equivalent. Any other difference is a bug: report the template, its data and PHP's output.
 
 # Extensions to register
@@ -156,17 +157,9 @@ memory.
 
 # Charsets
 
-Charset conversions (the `convert_encoding` filter, escaping under a `charset` other than UTF-8, and `reverse`,
-`shuffle` and `random` under such a charset) are PHP's `iconv()`, which an environment's
-[`iconv_backend`](crate::Environment::iconv_backend) implements. The default backend converts UTF-8, UTF-16, UTF-32,
-UCS-2, UCS-4 (with their byte-order variants), ASCII, ISO-8859-1, 218 single-byte charsets (ISO-8859, Windows,
-IBM PC, EBCDIC, KOI8, Mac, ISO 646, ...), the CJK multi-byte charsets (Shift_JIS, CP932, EUC-JP, GBK, GB18030,
-GB 2312, Big5, Big5-HKSCS, EUC-KR, UHC, ...) and ISO-2022-JP, ISO-2022-JP-2 and ISO-2022-KR exactly like PHP on
-glibc 2.41, and fails with `iconv(): conversion of charset "X" is not supported by twig-rs` for the other charsets
-glibc knows (ISO-2022-CN, UTF-7, JIS X 0213, ...). [`EnvironmentOptions::iconv_backend`] gives an environment a
-backend of the host's own.
+Templates, data and output are UTF-8. What happens to a template that names another charset, and how to get PHP's
+charsets, is on the page about [porting templates](crate::guide::porting_templates#charsets).
 
 [`DebugExtension`]: crate::DebugExtension
-[`EnvironmentOptions::iconv_backend`]: crate::EnvironmentOptions::iconv_backend
 [`SandboxExtension`]: crate::SandboxExtension
 [`StringLoaderExtension`]: crate::StringLoaderExtension

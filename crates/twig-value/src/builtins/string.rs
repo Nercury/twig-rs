@@ -14,8 +14,8 @@
 //! | [`preg`] | the front end of `preg_match()`: delimiters, modifiers and their warnings | `ext/pcre/php_pcre.c` |
 //! | [`mod@levenshtein`] | `levenshtein` | `ext/standard/levenshtein.c` |
 //! | [`ctype`] | the eleven `ctype_*` functions (C.UTF-8 `LC_CTYPE`) | `ext/ctype/ctype.c` |
-//! | [`mod@iconv`] | `iconv` through an [`IconvBackend`]; the default, [`BasicIconv`], is [`charset_basic`] | `ext/iconv/iconv.c` |
-//! | [`charset_basic`] | the clean-room `iconv()`: the Unicode charsets, ASCII, ISO-8859-1, the single-byte, CJK multi-byte and three ISO-2022 charsets | `ext/iconv/iconv.c` (black-box glibc behaviour) |
+//! | [`mod@iconv`] | `iconv` through an [`IconvBackend`]; the default, [`Utf8Iconv`], knows UTF-8 only | `ext/iconv/iconv.c` |
+//! | `charset_basic` (feature `legacy-charsets`) | the clean-room `iconv()`: the Unicode charsets, ASCII, ISO-8859-1, the single-byte, CJK multi-byte and three ISO-2022 charsets | `ext/iconv/iconv.c` (black-box glibc behaviour) |
 //!
 //! # Two levels per builtin
 //!
@@ -45,6 +45,7 @@
 #![warn(missing_docs)]
 
 pub mod basic;
+#[cfg(feature = "legacy-charsets")]
 pub mod charset_basic;
 pub mod ctype;
 pub mod html;
@@ -69,7 +70,9 @@ pub use ctype::{
     ctype_punct, ctype_space, ctype_upper, ctype_xdigit,
 };
 pub use html::htmlspecialchars;
-pub use iconv::{BasicIconv, IconvBackend, iconv};
+#[cfg(feature = "legacy-charsets")]
+pub use iconv::{BasicIconv, iconv};
+pub use iconv::{IconvBackend, Utf8Iconv};
 pub use levenshtein::levenshtein;
 pub use markup::{nl2br, strip_tags};
 pub use preg::{DelimitedRegex, split_regex};

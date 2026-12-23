@@ -374,6 +374,14 @@ fn run_case(case: &Json, expected: &Json) -> Option<String> {
     }
 }
 
+/// Whether a difference from the oracle is the refusal of a charset other than UTF-8, which only the exact converter of
+/// the `true-twig` feature has (reference/deviations.md).
+fn refuses_charset(problem: &str) -> bool {
+    cfg!(not(feature = "true-twig"))
+        && problem.contains("charset ")
+        && problem.contains("is not supported by twig-rs")
+}
+
 /// The cases with a wrong `matches` pattern, whose error the default build's regex engine words in its own way
 /// (reference/deviations.md).
 #[cfg(not(feature = "true-twig"))]
@@ -404,6 +412,9 @@ pub fn run_topic(topic: &str) {
         let id = case.field("id").as_str().unwrap_or_default();
         assert_eq!(expected.field("id").as_str(), Some(id), "result order");
         let mut problem = run_case(case, expected);
+        if problem.as_deref().is_some_and(refuses_charset) {
+            problem = None;
+        }
         if REGEX_DIALECT.contains(&id) {
             problem = match problem {
                 Some(text) if text.contains(" is not valid: Compilation failed: ") => None,

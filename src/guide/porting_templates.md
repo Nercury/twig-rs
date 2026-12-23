@@ -3,12 +3,15 @@ Porting templates from PHP: the closed list of what a template that works on PHP
 
 # What to change
 
-twig-rs renders templates as Twig does on PHP, with one exception that is a decision and not a bug: the patterns of the
-`matches` operator are written in the [syntax of Rust's `regex` crate](https://docs.rs/regex/1/regex/#syntax) instead of
-PCRE's. That needs no C library, and a pattern always runs in time linear in its subject, so an untrusted template cannot
-stall a server with one.
+twig-rs renders templates as Twig does on PHP, with two exceptions that are decisions and not bugs:
 
-A template without `matches` has nothing to change. With it, look at its patterns: `grep -rn ' matches ' templates/`.
+- the patterns of the `matches` operator are written in the
+  [syntax of Rust's `regex` crate](https://docs.rs/regex/1/regex/#syntax) instead of PCRE's. That needs no C library, and a
+  pattern always runs in time linear in its subject, so an untrusted template cannot stall a server with one;
+- UTF-8 is the only charset.
+
+To find the places: `grep -rnE ' matches |convert_encoding' templates/`, and look for `escape` or `e` with a second
+argument. A template without them has nothing to change.
 
 # Regular expressions
 
@@ -50,11 +53,23 @@ too. [`RustRegex`] lists what the modifiers do.
 | under `u`, `[[:alpha:]]` and the like know Unicode | ASCII only | `\p{L}`, `\p{N}`, `\p{P}` |
 | under `u`, `\w` is a letter, a number, a non-spacing mark or connecting punctuation | also spacing marks and joiners, but not numbers such as `²` | |
 
+# Charsets
+
+Templates, data and output are UTF-8.
+
+| In PHP | Here | Instead |
+|---|---|---|
+| the `charset` option of the environment set to anything but UTF-8 | no template loads: `The charset "ISO-8859-1" of the environment is not supported by twig-rs: …` | keep templates and data in UTF-8 and convert what goes out in Rust |
+| `s\|escape('html', 'ISO-8859-1')` | `iconv(): conversion of charset "ISO-8859-1" is not supported by twig-rs` | `s\|escape('html')` |
+| `s\|convert_encoding('UTF-8', 'ISO-8859-1')`, `s\|convert_encoding('UTF-16', 'UTF-8')` | the same error | convert the data in Rust before it reaches the template, or the output after it left |
+| `s\|convert_encoding('UTF-8//IGNORE', 'UTF-8')` | as in PHP: drops what is not UTF-8 | |
+
 # Templates that must not change
 
-The `true-twig` feature compiles in PCRE2 10.44, the library PHP bundles, with PHP's `preg_match()` around it. Building
-it needs a C compiler. The feature by itself changes nothing, so another crate that turns it on cannot change what your
-templates mean; an environment uses PCRE2 when its options say so:
+The `true-twig` feature compiles in PCRE2 10.44, the library PHP bundles, with PHP's `preg_match()` around it, and a
+converter for 1,093 of the 1,180 charset names `iconv()` knows on glibc. Building it needs a C compiler. The feature by
+itself changes nothing, so another crate that turns it on cannot change what your templates mean; an environment uses
+them when its options say so:
 
 ```toml
 [dependencies]
@@ -65,12 +80,14 @@ twig = { git = "https://github.com/Nercury/twig-rs", features = ["true-twig"] }
 let env = Environment::with_options(loader, EnvironmentOptions::true_twig());
 ```
 
-With it `matches` gives PHP's answers and PHP's messages, and has PHP's limits: a pattern that backtracks too much fails
+`matches` then gives PHP's answers and PHP's messages, and has PHP's limits: a pattern that backtracks too much fails
 with `Backtrack limit exhausted`, after as much work as PHP would do.
 
-A host can also bring an engine of its own: implement [`RegexEngine`] and set
-[`EnvironmentOptions::regex_engine`].
+A host can also bring its own: implement [`RegexEngine`] or [`IconvBackend`] and set
+[`EnvironmentOptions::regex_engine`] or [`EnvironmentOptions::iconv_backend`].
 
+[`EnvironmentOptions::iconv_backend`]: crate::EnvironmentOptions::iconv_backend
 [`EnvironmentOptions::regex_engine`]: crate::EnvironmentOptions::regex_engine
+[`IconvBackend`]: crate::runtime::IconvBackend
 [`RegexEngine`]: crate::runtime::RegexEngine
 [`RustRegex`]: crate::runtime::RustRegex

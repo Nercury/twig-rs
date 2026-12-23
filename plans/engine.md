@@ -384,7 +384,6 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
    - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
 4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21; the stack segments no longer
    need one, see "Native stack"), in this order:
-   - UTF-8 as the only charset of the default build, the legacy tables with `true-twig`, behind `IconvBackend`;
    - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
      where every level runs on the thread's stack today: counters, or an error where a check site can return one
      (research/pure-rust.md §2.2). `twig-pcre`'s own segment for `pcre2_compile()` can go: it depends on
@@ -392,7 +391,8 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy
-charset only the four case filters throw today; under a multi-byte one `length`, `slice`, `first`, `last` and `split`
+charset (`true-twig`) only the four case filters throw today; under a multi-byte one `length`, `slice`, `first`,
+`last` and `split`
 do too.
 
 ## Tests

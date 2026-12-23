@@ -30,7 +30,7 @@
 //!
 //! - [`whats_included`]: what "exactly like Twig" covers, and what comes from Symfony or the Twig Extra bundles
 //!   instead (`path()`, `asset()`, `|trans`, `dump()`, ...) and how to add it.
-//! - [`porting_templates`]: what a template from PHP has to change (the patterns of `matches`), and the `true-twig`
+//! - [`porting_templates`]: what a template from PHP has to change (`matches`, charsets), and the `true-twig`
 //!   feature.
 //! - [`coming_from_php_twig`]: PHP's API next to twig-rs's.
 //! - [`coming_from_minijinja_tera`]: how Twig differs from Jinja, and the API next to minijinja's and Tera's.

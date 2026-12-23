@@ -19,9 +19,8 @@ first template, templates on disk, struct data, links), the `twig::guide` module
 front page and the modules grouped, Twig's documentation linked as the syntax reference, the "what is included",
 migration and editor tooling pages, development settings in the quick start, and the `errors`, `dev_reload`,
 `embedded`, `symfony_shims` and `debug_dump` examples with an index, and the web framework examples (`examples-web/`:
-`axum-minimal`, `axum`, `actix-web`; research/frameworks.md). Open: the charsets on the porting
-page (`src/guide/porting_templates.md`, the closed list of roadmap phase 6; the patterns of `matches` are on it), a
-template check helper or command (R11), a playground (R12; no C is in the way any more, but wasm32 still needs a bound
+`axum-minimal`, `axum`, `actix-web`; research/frameworks.md). Open: a template check helper or command (R11), a
+playground (R12; no C is in the way any more, but wasm32 still needs a bound
 on recursion, because the stack segments cannot be switched to there, and a clock, because three `SystemTime::now()`
 calls panic there), an MSRV policy sentence, optionally a
 Rocket example.
@@ -50,9 +49,8 @@ Not planned: growing the clean-room converter (ISO-2022-CN, UTF-7, JIS X 0213, t
 IBM932/943, ISO_6937 and its kin). No template, `escape` call or project configuration of 55 public projects uses a
 charset other than UTF-8 outside tests (research/pure-rust.md §3.4).
 
-Owner's decision of 2026-12-21: UTF-8 is the only charset of the default build. The clean-room converter's legacy
-tables (218 single-byte codepages, the CJK multi-byte charsets, ISO-2022) stay, compiled in by the `true-twig`
-feature and selected by an environment (roadmap phase 6, "Simplification").
+The converter is compiled in by the `true-twig` feature and selected by an environment; UTF-8 is the only charset of the
+default build (owner's decision of 2026-12-21).
 
 ## Release
 
@@ -61,7 +59,7 @@ section). Open:
 
 - Publishing needs the owner's go: `cargo publish` of `twig`, date the CHANGELOG entry, tag `v0.2.0`, and update the
   README's status bullet and installation section (`twig = "0.2"`). The owner holds the name on crates.io.
-- Before publishing: steps 1 and 2 of the simplification in the roadmap (UTF-8 as the only charset; the sub-crates as
-  modules of `twig`, because they stay off crates.io and crates.io requires every dependency of a package to be on it).
+- Before publishing: step 1 of the simplification in the roadmap (the sub-crates as modules of `twig`, because they
+  stay off crates.io and crates.io requires every dependency of a package to be on it).
   The package then has the licences of all of them in its `license` field and must stay below crates.io's 10 MB:
   the five crates' sources, PCRE2's C included, compress to about 1.8 MB beside the engine's 0.5 MB.

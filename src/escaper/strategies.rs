@@ -8,6 +8,7 @@ use twig_value::builtins::string::IconvBackend;
 use twig_value::builtins::string::html::{
     self as php_html, ENT_QUOTES, ENT_SUBSTITUTE, HtmlCharset,
 };
+use twig_value::builtins::string::iconv::unsupported;
 use twig_value::builtins::string::url::url_encode_bytes;
 use twig_value::{Diagnostics, PhpError, PhpString};
 
@@ -90,7 +91,8 @@ const HTMLSPECIALCHARS_CHARSETS: [&[u8]; 32] = [
 
 /// Escapes a string with a built-in strategy: the part of `EscaperRuntime::escape()` that follows the type checks,
 /// from `if ('' === $string) return '';` on. `charset` is the charset already resolved by the caller
-/// (`$charset ?: $this->charset`); a charset other than UTF-8 is converted with `iconv` (PHP's `iconv()`);
+/// (`$charset ?: $this->charset`); a charset other than UTF-8 is converted with `iconv` (PHP's `iconv()`)
+/// and refused when `iconv` does not [know](IconvBackend::knows) it;
 /// diagnostics of `iconv()` and `htmlspecialchars()` go to `diag`.
 ///
 /// # Errors
@@ -105,6 +107,10 @@ pub fn escape(
 ) -> EscapeResult {
     if string.is_empty() {
         return Ok(Some(PhpString::empty()));
+    }
+    // `url` is about bytes, and `htmlspecialchars()` has charsets of its own
+    if charset != b"UTF-8" && strategy != Strategy::Url && !iconv.knows(charset) {
+        return Err(unsupported(charset).into());
     }
     match strategy {
         Strategy::Html => escape_html(string, charset, iconv, diag),

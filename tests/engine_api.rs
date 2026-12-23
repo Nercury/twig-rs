@@ -78,8 +78,9 @@ fn charset_is_normalized() {
     assert_eq!(env.charset(), "UTF-8");
     env.set_charset("utf8");
     assert_eq!(env.charset(), "UTF-8");
+    assert_eq!(env.render("index", Array::new()).unwrap(), "UTF-8");
     env.set_charset("iso-8859-1");
-    assert_eq!(env.render("index", Array::new()).unwrap(), "ISO-8859-1");
+    assert_eq!(env.charset(), "ISO-8859-1");
 }
 
 #[test]
@@ -886,10 +887,23 @@ fn twig_registers_the_same_extensions() {
     }
 }
 
+#[cfg(feature = "true-twig")]
+fn env_with_charsets(templates: &[(&str, &str)], autoescape: DefaultStrategy) -> Environment {
+    Environment::with_options(
+        ArrayLoader::new(templates.iter().copied()),
+        EnvironmentOptions {
+            autoescape,
+            ..EnvironmentOptions::true_twig()
+        },
+    )
+}
+
+#[cfg(feature = "true-twig")]
 #[test]
 fn the_escaper_keeps_the_charset_of_its_first_use() {
     // VERIFIED with the oracle: Twig creates `EscaperRuntime` with the charset of the first escape and keeps it
     let context = ctx(&[("s", Value::String(PhpString::from(&b"\xe9<"[..])))]);
+    let env = |templates: &[(&str, &str)]| env_with_charsets(templates, DefaultStrategy::Disabled);
     let first = env(&[("index", "{{ s|e }}|{{ _charset }}")]);
     assert_eq!(
         first.render_bytes("index", context.clone()).unwrap(),
@@ -1085,9 +1099,13 @@ fn sandbox_violations_have_their_error_kinds() {
 
 // ---- the escaper runtime, the CoreExtension settings, getSourceContext(), mt_srand() ----------------------------
 
+#[cfg(feature = "true-twig")]
 #[test]
 fn the_escaper_runtime_is_shared_and_keeps_its_first_charset() {
-    let env = Environment::new(ArrayLoader::new([("index", "{{ v }}|{{ v|e('rot') }}")]));
+    let env = env_with_charsets(
+        &[("index", "{{ v }}|{{ v|e('rot') }}")],
+        DefaultStrategy::html(),
+    );
     env.set_charset("ISO-8859-1");
     let runtime = env.escaper_runtime();
     assert_eq!(runtime.charset(), PhpString::from("ISO-8859-1"));

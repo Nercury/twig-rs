@@ -15,11 +15,14 @@ use super::runner::Outcome;
 /// The environment variable that switches the run to update mode.
 pub const UPDATE_VARIABLE: &str = "TWIG_FIXTURES_UPDATE";
 
-/// The fixture trials that fail in this build only: without the `true-twig` feature, the ones whose `matches` pattern is
-/// PCRE's and not the `regex` crate's (`(*LIMIT_MATCH=1)`). They count as known failures of this build, and the ratchet
+/// The fixture trials that fail in this build only: without the `true-twig` feature, the one whose `matches` pattern is
+/// PCRE's and not the `regex` crate's (`(*LIMIT_MATCH=1)`) and the one that converts to ISO-2022-JP. They count as known failures of this build, and the ratchet
 /// applies: once one passes, the run fails until it is removed here.
 #[cfg(not(feature = "true-twig"))]
-pub const BUILD_KNOWN_FAILURES: &[&str] = &["expressions/matches_error_execution.test#0"];
+pub const BUILD_KNOWN_FAILURES: &[&str] = &[
+    "expressions/matches_error_execution.test#0",
+    "filters/convert_encoding.test#0",
+];
 /// The fixture trials that fail in this build only (none with the `true-twig` feature).
 #[cfg(feature = "true-twig")]
 pub const BUILD_KNOWN_FAILURES: &[&str] = &[];

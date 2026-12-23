@@ -33,10 +33,10 @@ default = ["serde"]
 # `twig::to_value` / `twig::to_context`: template data from anything that implements serde's `Serialize`. On by
 # default; `default-features = false` builds twig without serde.
 serde = ["twig-value/serde"]
-# Compiles in the components that are exactly PHP's where the default build uses a Rust solution instead: PCRE2 for
-# `matches` (built from C: needs a C compiler). An environment uses them when it is told to
+# Compiles in the components that are exactly PHP's where the default build draws a line: PCRE2 for `matches` (built from
+# C: needs a C compiler) and the charsets other than UTF-8. An environment uses them when it is told to
 # (`EnvironmentOptions::true_twig()`); the feature alone changes nothing.
-true-twig = ["dep:twig-pcre"]
+true-twig = ["dep:twig-pcre", "twig-value/legacy-charsets"]
 
 [dependencies]
 regex.workspace = true
