@@ -135,6 +135,7 @@ pub const PCRE2_INFO_JITSIZE: u32 = 10;
 pub const PCRE2_INFO_NAMECOUNT: u32 = 17;
 pub const PCRE2_INFO_NAMEENTRYSIZE: u32 = 18;
 pub const PCRE2_INFO_NAMETABLE: u32 = 19;
+pub const PCRE2_INFO_SIZE: u32 = 22;
 pub const PCRE2_INFO_EXTRAOPTIONS: u32 = 26;
 
 // pcre2_config() requests.

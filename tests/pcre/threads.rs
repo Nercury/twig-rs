@@ -77,7 +77,7 @@ fn deepest_nesting_compiles_on_any_stack() {
     if !GROWS {
         return; // the limit is lower there, and the thread has to have what the engine expects
     }
-    // with less than 512 KiB left, pcre2_compile() and pcre2_jit_compile() run on a heap-allocated segment
+    // pcre2_compile() and pcre2_jit_compile() run on a heap-allocated segment
     let result = thread::Builder::new()
         .stack_size(128 * 1024)
         .spawn(|| {
@@ -122,4 +122,54 @@ fn deepest_nesting_compiles_on_a_small_stack() {
             limit + 1
         )]
     );
+}
+
+/// The JIT compiler recurses once for each copy of a counted group: up to 1.9 MiB of stack for a pattern that just fits
+/// into PCRE2's limit of 64 KiB.
+#[test]
+fn counted_groups_compile_on_any_stack() {
+    if !GROWS {
+        return; // `tests/stack_limit.rs` has them there
+    }
+    for pattern in [
+        "/(*sr:){0,4500}/",
+        "/(*sr:a){0,3400}/",
+        "/(?:a?|b?){4900}/",
+        "/(?>a|b*){0,2000}c?/",
+    ] {
+        let result = thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let mut warnings = Vec::new();
+                let result = Pcre::new().preg_match(pattern.as_bytes(), b"a", &mut |d| {
+                    warnings.push(d.to_string())
+                });
+                (result, warnings)
+            })
+            .expect("spawn")
+            .join()
+            .expect("thread panicked");
+        assert_eq!(result, (Some(1), Vec::new()), "{pattern}");
+    }
+}
+
+/// A recursion saves all a pattern keeps on the JIT stack in one step, for which PCRE2 10.44 extends the stack by 8 KiB
+/// whatever the size: with 600 repetitions it wrote below the stack.
+#[test]
+fn recursion_in_a_long_pattern_ends_at_the_jit_stack_limit() {
+    for repetitions in [520, 600, 1000, 3000] {
+        for subject in [3, 6, 400] {
+            let mut pcre = Pcre::new();
+            let pattern = format!("/a(?R)?{}/", "b*".repeat(repetitions));
+            let subject = "a".repeat(subject);
+            let result = pcre.preg_match(pattern.as_bytes(), subject.as_bytes(), &mut |_| {});
+            match result {
+                Some(matched) => assert_eq!(matched, 1),
+                None => assert!(matches!(
+                    pcre.last_error(),
+                    PregError::JitStackLimit | PregError::BacktrackLimit
+                )),
+            }
+        }
+    }
 }

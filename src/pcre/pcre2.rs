@@ -9,6 +9,7 @@ use core::ptr::{self, NonNull};
 use std::fmt;
 
 use crate::pcre::ffi;
+use crate::value::stack::ensure_stack;
 
 /// `PCRE2_UNSET`: offset of a capture group that did not participate in the match.
 pub const UNSET: usize = ffi::PCRE2_UNSET;
@@ -601,12 +602,16 @@ unsafe impl Send for Code {}
 // SAFETY: see above.
 unsafe impl Sync for Code {}
 
-/// Runs `f`, a call of `pcre2_compile()` or `pcre2_jit_compile()`, with 512 KiB of stack: both recurse on the machine
-/// stack, bounded by `PARENS_NEST_LIMIT` (250), and the deepest valid pattern needs between 256 KiB and 384 KiB
+/// The stack `pcre2_compile()` runs with: it recurses on the machine stack for each parenthesis inside another (up to
+/// `PARENS_NEST_LIMIT`, 250) and for groups that refer to each other in a lookbehind, by up to 400 KiB
 /// (`tests/pcre/threads.rs`). Without stack switching it runs on what is left, which the caller has checked
 /// ([`stack_needed`](crate::pcre::stack_needed)).
-fn on_compile_stack<R>(f: impl FnOnce() -> R) -> R {
-    crate::value::stack::ensure_stack(512 * 1024, f)
+const COMPILE_STACK: usize = 512 * 1024;
+
+/// The stack `pcre2_jit_compile()` runs with for `size` bytes of compiled pattern. Besides the parentheses (384 KiB) it
+/// recurses for each copy of a counted group: for `(*sr:){0,4500}` by 1.9 MiB, 33 bytes for each byte of the pattern.
+fn jit_compile_stack(size: usize) -> usize {
+    COMPILE_STACK.max(384 * 1024 + size * 40)
 }
 
 /// What PCRE2 gets in place of the pointer of an empty slice, which dangles (`b"".as_ptr()` is address 1).
@@ -639,7 +644,7 @@ impl Code {
         let pat = ptr_of(pattern);
         // SAFETY: `pat` is valid for `pattern.len()` bytes (the length is explicit, NULs allowed); the
         // out-parameters are valid; the context pointer is NULL or valid.
-        let code = on_compile_stack(|| unsafe {
+        let code = ensure_stack(COMPILE_STACK, || unsafe {
             ffi::pcre2_compile_8(
                 pat,
                 pattern.len(),
@@ -662,7 +667,23 @@ impl Code {
     pub fn jit_compile(&mut self, options: u32) -> c_int {
         let code = self.ptr.as_ptr();
         // SAFETY: valid code pointer, exclusively borrowed.
-        on_compile_stack(|| unsafe { ffi::pcre2_jit_compile_8(code, options) })
+        ensure_stack(jit_compile_stack(self.size()), || unsafe {
+            ffi::pcre2_jit_compile_8(code, options)
+        })
+    }
+
+    /// `PCRE2_INFO_SIZE`: the size of the compiled pattern in bytes.
+    fn size(&self) -> usize {
+        let mut value: usize = 0;
+        // SAFETY: the request writes one size_t.
+        unsafe {
+            ffi::pcre2_pattern_info_8(
+                self.ptr.as_ptr(),
+                ffi::PCRE2_INFO_SIZE,
+                (&raw mut value).cast::<c_void>(),
+            )
+        };
+        value
     }
 
     fn info_u32(&self, what: u32) -> u32 {
