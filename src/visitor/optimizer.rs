@@ -4,7 +4,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use twig_value::{PhpError, ThrowableClass};
+use crate::value::{PhpError, ThrowableClass};
 
 use super::{NodeVisitor, Visit, VisitContext, VisitResult, priority};
 use crate::ast::{

@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 
-use twig_value::builtins::array::Mt19937;
+use crate::value::builtins::array::Mt19937;
 
 thread_local! {
     static MT_RAND: RefCell<Option<Mt19937>> = const { RefCell::new(None) };

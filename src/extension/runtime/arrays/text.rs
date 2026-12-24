@@ -2,9 +2,9 @@
 //! string group's mbstring encodings, [`crate::extension::runtime::strings::mb`]), Twig's
 //! `CoreExtension::convertEncoding()` and `CoreExtension::splitIntoCharacters()`.
 
-use twig_value::builtins::string::IconvBackend;
-use twig_value::param::{self, Arg};
-use twig_value::{Diagnostics, PhpResult, PhpString, Value};
+use crate::value::builtins::string::IconvBackend;
+use crate::value::param::{self, Arg};
+use crate::value::{Diagnostics, PhpResult, PhpString, Value};
 
 use super::super::strings::mb;
 use crate::error::Error;
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn counts_and_cuts_in_the_charset() {
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
         let abc = Value::from("abcdef");
         assert_eq!(
             mb_strlen(&Value::from("é"), b"UTF-8", &mut diag).unwrap(),
@@ -121,7 +121,7 @@ mod tests {
             mb_strlen(&Value::from("é"), b"KOI8-R", &mut diag).unwrap(),
             2
         );
-        let cut = |start: i64, length: Value, diag: &mut Vec<twig_value::Diagnostic>| {
+        let cut = |start: i64, length: Value, diag: &mut Vec<crate::value::Diagnostic>| {
             mb_substr(&abc, &Value::Int(start), &length, b"ISO-8859-1", diag).unwrap()
         };
         assert_eq!(cut(1, Value::Int(2), &mut diag).as_bytes(), b"bc");

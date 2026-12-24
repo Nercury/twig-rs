@@ -189,7 +189,7 @@ impl<'a> NodeTraverser<'a> {
 
 /// Traverses `node` depth first with one pass: `enter`, the children (those the node has after `enter`) in order,
 /// `leave`. Children for which `leave` returns [`VisitResult::Remove`] are removed from their container. Each node
-/// is visited with [stack growth](twig_value::stack), so trees of any depth are traversed.
+/// is visited with [stack growth](crate::value::stack), so trees of any depth are traversed.
 ///
 /// Port of `NodeTraverser::traverseForVisitor()` (TWIG/src/NodeTraverser.php).
 ///

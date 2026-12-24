@@ -7,7 +7,7 @@
 //! becomes `3` for an `int`, `2.5` becomes `2` with the deprecation `Implicit conversion from float 2.5 to int loses
 //! precision`, an array for a `string` is a `TypeError` (`{closure}(): Argument #1 ($s) must be of type string, array
 //! given`), `null` passes only a nullable type. A typed Rust closure gets the same conversions
-//! (`twig_value::param::verify_user_arg()`, the port of `zend_verify_arg_type()`), one [`TypedArg`] per parameter, and
+//! (`crate::value::param::verify_user_arg()`, the port of `zend_verify_arg_type()`), one [`TypedArg`] per parameter, and
 //! returns a [`TypedReturn`].
 
 use std::borrow::Cow;
@@ -15,9 +15,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use twig_value::object::ObjectRef;
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Array, ArrayKey, PhpString, Value};
+use crate::value::object::ObjectRef;
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Array, ArrayKey, PhpString, Value};
 
 use super::callable::CallableParameter;
 use super::runtime::{Call, CallResult};
@@ -207,7 +207,7 @@ impl<T: TypedArg> TypedArg for Option<T> {
 /// `f64`, `char`, `&str`, `String`, `Cow<str>`, [`PhpString`], [`Array`], [`ObjectRef`], [`Value`] (also the
 /// [`Markup`](crate::Markup) values of [`Markup::html`](crate::Markup::html)), `Option<T>` (`None` is `null`), `Vec<T>`,
 /// `HashMap` and `BTreeMap`. Errors are anything that converts into an [`Exception`]: a [`twig::Error`](crate::Error)
-/// (a Twig `RuntimeError`, ...) or a [`PhpError`](twig_value::PhpError) (a PHP throwable, which the template wraps).
+/// (a Twig `RuntimeError`, ...) or a [`PhpError`](crate::value::PhpError) (a PHP throwable, which the template wraps).
 pub trait TypedReturn {
     /// The value, or the exception.
     ///

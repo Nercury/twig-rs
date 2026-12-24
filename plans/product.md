@@ -29,21 +29,21 @@ Rocket example.
 
 - Benchmarks (`criterion`, root `benches/`): parsing+compiling, rendering loops/inheritance/macros/escaping, compared
   over time; a one-off comparison against PHP Twig through the oracle for the README.
-- Profiling pass on the VM and `twig-value` hot paths, with the fixture suite and fuzz vectors as the safety net: two
+- Profiling pass on the VM and `src/value` hot paths, with the fixture suite and fuzz vectors as the safety net: two
   passes are done (`research/benchmarks/README.md`: what changed, before/after numbers, the remaining hot spots).
 - No hosted CI for now (owner's decision): the local check list in `reference/conventions.md` (stable, MSRV 1.88,
   all features, docs, `cargo deny check`) replaces it.
 - Build time and size (research/pure-rust.md §4): `cc`'s `parallel` feature for PCRE2's 28 C files (12 s of a
-  clean debug build), criterion 0.8's `alloca.c` in the dev graph, and the 35 integration test binaries of
-  `twig` (470 s of compile units, 597 MB).
+  clean debug build), criterion 0.8's `alloca.c` in the dev graph, and the 43 integration test binaries (470 s of
+  compile units and 597 MB when they were 35).
 
 ## Licensing and charsets
 
 Everything in the tree is permissively licensed. The LGPL crate `twig-iconv` (glibc's exact `iconv()`) is deleted: the
-clean-room converter of twig-value (`charset_basic`: the Unicode charsets, ASCII, every single-byte charset of glibc,
+clean-room converter of src/value (`charset_basic`: the Unicode charsets, ASCII, every single-byte charset of glibc,
 the CJK multi-byte charsets, ISO-2022-JP, -JP-2 and -KR, 1,093 of glibc's 1,180 names, learned black-box from the
 oracle) agreed with it on every conversion both made (research/pure-rust.md §3.2). Commits 6a1f100 to 2a37693, in which
-`twig-value` held a glibc-following converter, and the deleted crate stay in the history of `origin/master`.
+the crate `twig-value` (now `src/value`) held a glibc-following converter, and the deleted crate stay in the history of `origin/master`.
 
 Not planned: growing the clean-room converter (ISO-2022-CN, UTF-7, JIS X 0213, the EBCDIC double-byte codepages,
 IBM932/943, ISO_6937 and its kin). No template, `escape` call or project configuration of 55 public projects uses a
@@ -58,8 +58,5 @@ default build (owner's decision of 2026-12-21).
 section). Open:
 
 - Publishing needs the owner's go: `cargo publish` of `twig`, date the CHANGELOG entry, tag `v0.2.0`, and update the
-  README's status bullet and installation section (`twig = "0.2"`). The owner holds the name on crates.io.
-- Before publishing: step 1 of the simplification in the roadmap (the sub-crates as modules of `twig`, because they
-  stay off crates.io and crates.io requires every dependency of a package to be on it).
-  The package then has the licences of all of them in its `license` field and must stay below crates.io's 10 MB:
-  the five crates' sources, PCRE2's C included, compress to about 1.8 MB beside the engine's 0.5 MB.
+  README's status bullet and installation section and the guide's `quick_start.md` and `porting_templates.md`
+  (`twig = "0.2"`). The owner holds the name on crates.io.

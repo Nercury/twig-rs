@@ -2,8 +2,8 @@
 //! `Twig\Source`). The value model leaves typed properties to each class (reference/deviations.md, "Property
 //! model"), so their own code checks what it assigns.
 
-use twig_value::param::{DeclaredType, verify_weak_scalar_type_hint};
-use twig_value::{Diagnostics, PhpError, PhpResult, PhpString, Value, types};
+use crate::value::param::{DeclaredType, verify_weak_scalar_type_hint};
+use crate::value::{Diagnostics, PhpError, PhpResult, PhpString, Value, types};
 
 /// Port of `zend_verify_property_type()` (PHPSRC/Zend/zend_execute.c) for `$this->name = $value` in the code of
 /// `class`, in coercive typing mode (Twig's sources do not declare `strict_types`): returns the value to store.
@@ -52,8 +52,8 @@ pub(crate) fn verify_property_type(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use twig_value::param::TypeMask;
-    use twig_value::{Array, Ignore};
+    use crate::value::param::TypeMask;
+    use crate::value::{Array, Ignore};
 
     #[test]
     fn coerces_or_rejects_like_a_typed_property() {

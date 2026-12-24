@@ -8,11 +8,11 @@
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use twig_value::object::{
+use crate::value::object::{
     CallArgs, ClassBuilder, ClassRef, FunctionKind, Object, ObjectIterator, ObjectRef, builtin,
 };
-use twig_value::param::{self, Arg};
-use twig_value::{
+use crate::value::param::{self, Arg};
+use crate::value::{
     Array, ArrayKey, Diagnostics, KeyContext, PhpError, PhpResult, ThrowableClass, Value, convert,
 };
 
@@ -290,10 +290,10 @@ impl DualIterator {
                     }
                 }
                 DualKind::IteratorIterator => {
-                    Err(twig_value::object::undefined_method(&self.class, method))
+                    Err(crate::value::object::undefined_method(&self.class, method))
                 }
             },
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(crate::value::object::undefined_method(&self.class, method)),
         }
     }
 }

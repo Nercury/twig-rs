@@ -43,7 +43,7 @@ fn short_class(class: &str) -> &str {
     class.strip_prefix("Twig\\Node\\").unwrap_or(class)
 }
 
-/// One node and its children, with [stack growth](twig_value::stack) (trees nest as deep as templates write them).
+/// One node and its children, with [stack growth](crate::value::stack) (trees nest as deep as templates write them).
 fn write_ref(out: &mut Vec<u8>, node: NodeRef<'_>, prefix: &str, depth: usize) {
     crate::stack::ensure_sufficient_stack(|| write_ref_in_place(out, node, prefix, depth));
 }

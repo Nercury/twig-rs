@@ -8,8 +8,8 @@
 
 use std::sync::{Arc, LazyLock};
 
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Array, ArrayKey, Diagnostics, KeyContext, PhpString, Value, ops};
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Array, ArrayKey, Diagnostics, KeyContext, PhpString, Value, ops};
 
 use super::sandbox::ensure_security_checked;
 use super::template::{BlockRef, Blocks, Template, TemplateObject, TemplateWrapper};
@@ -119,7 +119,7 @@ fn isset_own_block(
 
 /// `sprintf('%s', $name)`.
 fn name_string(name: &Value, diag: &mut dyn Diagnostics) -> Result<String, Exception> {
-    Ok(twig_value::convert::to_string(name, diag)?
+    Ok(crate::value::convert::to_string(name, diag)?
         .to_string_lossy()
         .into_owned())
 }
@@ -487,7 +487,7 @@ fn resolve_template_array(
         }
         return env_load(state, name);
     }
-    let joined = twig_value::builtins::string::implode_frameless(
+    let joined = crate::value::builtins::string::implode_frameless(
         &Value::from("\", \""),
         Some(&Value::Array(names.clone())),
         state,
@@ -513,12 +513,12 @@ pub(crate) fn merge_include_variables(
     if !variables.is_iterable() {
         return Err(Error::runtime(format!(
             "The \"merge\" filter expects a sequence or a mapping, got \"{}\" for argument 2.",
-            twig_value::types::get_debug_type(&variables)
+            crate::value::types::get_debug_type(&variables)
         ))
         .into());
     }
     let variables = super::core::to_array(variables, true, diag)?;
-    Ok(twig_value::builtins::array::array_merge(&[
+    Ok(crate::value::builtins::array::array_merge(&[
         Value::Array(context),
         variables,
     ])?)

@@ -14,9 +14,9 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
-use twig_value::object::{FunctionKind, Param};
-use twig_value::param::DeclaredType;
-use twig_value::{Array, ArrayKey, PhpString, Value};
+use crate::value::object::{FunctionKind, Param};
+use crate::value::param::DeclaredType;
+use crate::value::{Array, ArrayKey, PhpString, Value};
 
 use crate::ast::{Arguments, ArrayKey as ConstantKey, ConstantValue, Expr};
 use crate::deprecation::{Deprecation, DeprecationSink};
@@ -1068,7 +1068,7 @@ impl TwigFilter {
     /// dynamic name (`*`), come from the [`Call`] ([`Call::context`], [`Call::env`], [`Call::charset`],
     /// [`Call::is_sandboxed`], [`Call::dynamic_arguments`]). The result is anything that converts into a [`Value`],
     /// or the exception the filter throws (`?` converts [`Error`](crate::Error)s and
-    /// [`PhpError`](twig_value::PhpError)s).
+    /// [`PhpError`](crate::value::PhpError)s).
     ///
     /// ```
     /// use twig::extension::{CallableParameter, TwigFilter};

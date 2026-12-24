@@ -8,7 +8,7 @@
 # HAVE_STRTOLL/HAVE_ATOLL from configure. Set HARNESS_CFLAGS to add flags (e.g. "--coverage -O0").
 #
 # Compare with the Rust port:
-#   cargo run --release -p twig-timelib --example timelib_dump < corpus.txt > rust.txt && cmp out.txt rust.txt
+#   cargo run --release --manifest-path research/timelib-port/dump/Cargo.toml < corpus.txt > rust.txt && cmp out.txt rust.txt
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$(cd "${1:?PHPSRC/ext/date/lib}" && pwd)"

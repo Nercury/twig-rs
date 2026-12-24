@@ -1,6 +1,6 @@
 //! Everything the fixture harness needs for one case, in Rust values.
 
-use twig_value::{PhpError, PhpString, Value};
+use twig::value::{PhpError, PhpString, Value};
 
 use crate::config::EnvironmentOptions;
 use crate::convert::{Conversion, ConversionError, convert};
@@ -114,7 +114,7 @@ impl Case<'_> {
         let Value::Array(options) = conv.value else {
             return Err(ConfigError::NotAnArray);
         };
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<twig::value::Diagnostic> = Vec::new();
         EnvironmentOptions::from_options(&options, &mut diag).map_err(ConfigError::Php)
     }
 

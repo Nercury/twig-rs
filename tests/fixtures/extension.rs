@@ -5,7 +5,7 @@
 //!
 //! Every callable carries the reflection data of its PHP callable (names and parameters, checked with the oracle),
 //! which the compiler uses to bind arguments, and a [`CallableRuntime`] running the body of the PHP method with PHP's
-//! semantics (userland argument binding, string conversions and builtins from `twig-value`). The file declares no
+//! semantics (userland argument binding, string conversions and builtins from `twig::value`). The file declares no
 //! node class: the `§` token parser returns a core `PrintNode`.
 
 use std::any::Any;

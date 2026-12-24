@@ -16,10 +16,10 @@
 use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
+use twig::value::builtins::format::json_encode;
+use twig::value::object::{CallArgs, ObjectRef, PropertyCheck, PropertyPurpose};
+use twig::value::{Diagnostic, FetchMode, PhpResult, Value, compare, convert};
 use twig_test_support::classes::simplexml::{SimpleXmlElement, parse_document};
-use twig_value::builtins::format::json_encode;
-use twig_value::object::{CallArgs, ObjectRef, PropertyCheck, PropertyPurpose};
-use twig_value::{Diagnostic, FetchMode, PhpResult, Value, compare, convert};
 
 fn load() -> Json {
     let path = format!(
@@ -66,8 +66,8 @@ fn describe(v: &Value, d: &mut Vec<Diagnostic>) -> PhpResult<Json> {
             let mut items = Vec::new();
             for (k, x) in a.iter() {
                 let k = match k {
-                    twig_value::ArrayKey::Int(i) => json!(i),
-                    twig_value::ArrayKey::Str(s) => json!(s.to_string_lossy()),
+                    twig::value::ArrayKey::Int(i) => json!(i),
+                    twig::value::ArrayKey::Str(s) => json!(s.to_string_lossy()),
                 };
                 items.push(json!([k, describe(x, d)?]));
             }
@@ -79,7 +79,7 @@ fn describe(v: &Value, d: &mut Vec<Diagnostic>) -> PhpResult<Json> {
                 "sxe",
                 describe(&call(o, "getName", d)?, d)?,
                 convert::to_string(v, d)?.to_string_lossy(),
-                twig_value::dim::count(v, 0, d)?,
+                twig::value::dim::count(v, 0, d)?,
                 describe(&xml, d)?
             ])
         }
@@ -149,12 +149,12 @@ fn run_final(v: &Value, root: &Value, f: &Json, d: &mut Vec<Diagnostic>) -> PhpR
         "int" => json!(convert::to_long(v, d)?),
         "float" => json!(convert::to_double(v, d)?),
         "bool" => json!(convert::to_bool(v, d)?),
-        "count" => json!(twig_value::dim::count(v, 0, d)?),
+        "count" => json!(twig::value::dim::count(v, 0, d)?),
         "name" => describe(&call(object(v)?, "getName", d)?, d)?,
         "xml" => describe(&call(object(v)?, "asXML", d)?, d)?,
         "array" => {
             let entries = object(v)?.properties_for(PropertyPurpose::ArrayCast, d)?;
-            let mut array = twig_value::Array::new();
+            let mut array = twig::value::Array::new();
             for entry in entries {
                 if let Some(value) = entry.value {
                     array.insert(entry.key, value);

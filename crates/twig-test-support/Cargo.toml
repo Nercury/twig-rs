@@ -1,7 +1,7 @@
 [package]
 name = "twig-test-support"
-version.workspace = true
-description = "Fixture-harness support for twig-rs: Twig's integration fixtures (oracle corpus) as twig-value values."
+version = "0.0.0"
+description = "Fixture-harness support for twig-rs: Twig's integration fixtures (oracle corpus) as twig values."
 edition.workspace = true
 rust-version.workspace = true
 # BSD-3-Clause: twig-rs and Twig's test classes. PHP-3.01, Zend-2.0: ported SPL, SimpleXML, Generator and
@@ -12,10 +12,11 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-twig-value.workspace = true
+# `_internals`: the date classes are private to twig. Cargo unifies the features of a build, so this opens them to all
+# of twig's tests.
+twig = { workspace = true, features = ["_internals"] }
 serde.workspace = true
-# float_roundtrip: exact parsing of the few JSON floats of the corpus (DateInterval fractions).
-serde_json = { workspace = true, features = ["float_roundtrip"] }
+serde_json.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"

@@ -14,7 +14,7 @@
 //! Every runtime is a port of the Twig method (TWIG/src/Extension/CoreExtension.php,
 //! TWIG/src/Runtime/EscaperRuntime.php) with its PHP semantics: the arguments are bound like PHP binds them to the
 //! method (injected arguments first, named arguments of spreads, PHP's `ArgumentCountError`s), Twig's own checks run
-//! in Twig's order, the PHP builtins come from `twig-value` (coercive parameter parsing, verbatim diagnostics), and
+//! in Twig's order, the PHP builtins come from `crate::value` (coercive parameter parsing, verbatim diagnostics), and
 //! the declared return type coerces the result. The mbstring functions support UTF-8 and the single-byte encodings
 //! that need no character table ([`mb`]).
 
@@ -28,8 +28,8 @@ mod text;
 
 pub use escaper::{EscaperCallback, EscaperRuntime};
 
-use twig_value::object::{FunctionKind, Param};
-use twig_value::{PhpString, Value};
+use crate::value::object::{FunctionKind, Param};
+use crate::value::{PhpString, Value};
 
 use super::{Call, CallResult, RuntimeTable};
 

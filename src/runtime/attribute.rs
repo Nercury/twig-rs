@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use twig_value::object::{CallArgs, ClassRef, FetchMode, ObjectRef, PropertyCheck, Visibility};
-use twig_value::param::{DeclaredType, TypeMask, UserArg};
-use twig_value::types::get_debug_type;
-use twig_value::{ArrayKey, Diagnostics, KeyRef, ThrowableClass, Value, convert};
+use crate::value::object::{CallArgs, ClassRef, FetchMode, ObjectRef, PropertyCheck, Visibility};
+use crate::value::param::{DeclaredType, TypeMask, UserArg};
+use crate::value::types::get_debug_type;
+use crate::value::{ArrayKey, Diagnostics, KeyRef, ThrowableClass, Value, convert};
 
 use super::sandbox::Violation;
 use crate::ast::CallType;
@@ -60,13 +60,13 @@ fn method_map(object: &ObjectRef) -> Arc<MethodMap> {
     }
     let mut methods: Vec<Arc<str>> = class.public_method_names();
     if object
-        .downcast_ref::<twig_value::object::Closure>()
+        .downcast_ref::<crate::value::object::Closure>()
         .is_some()
     {
         methods.push(Arc::from("__invoke"));
     }
     // sort(): method names are not numeric, so SORT_REGULAR compares them as byte strings
-    methods.sort_by(|a, b| twig_value::compare::smart_strcmp(a.as_bytes(), b.as_bytes()).cmp(&0));
+    methods.sort_by(|a, b| crate::value::compare::smart_strcmp(a.as_bytes(), b.as_bytes()).cmp(&0));
     let lc_methods: Vec<Vec<u8>> = methods
         .iter()
         .map(|m| m.as_bytes().to_ascii_lowercase())
@@ -205,7 +205,7 @@ pub(crate) fn get_attribute_const(
         program.source(),
         object,
         item,
-        Value::Array(twig_value::Array::new()),
+        Value::Array(crate::value::Array::new()),
         op,
     )
 }
@@ -274,7 +274,7 @@ pub(crate) fn get_attribute_in(
         checker.ensure_to_string_allowed(state, item.clone(), op.line, source)?;
     }
     // `goto methodCheck`, with the item as a string
-    let mut method_check: Option<twig_value::PhpString> = None;
+    let mut method_check: Option<crate::value::PhpString> = None;
 
     // array
     if op.call_type != CallType::Method {
@@ -328,8 +328,11 @@ pub(crate) fn get_attribute_in(
                 }
                 return Ok(match &object {
                     Value::Array(array) => {
-                        let key =
-                            ArrayKey::from_value(&array_item, twig_value::KeyContext::Read, state)?;
+                        let key = ArrayKey::from_value(
+                            &array_item,
+                            crate::value::KeyContext::Read,
+                            state,
+                        )?;
                         array.get(&key).cloned().unwrap_or_default()
                     }
                     Value::Object(o) => o.read_dimension(&array_item, FetchMode::Read, state)?,
@@ -499,7 +502,7 @@ pub(crate) fn get_attribute_in(
             return Ok(match properties.get_str(&item) {
                 Some(value) => value.clone(),
                 None => {
-                    twig_value::dim::undefined_key(&ArrayKey::Str(item.clone()), state)?;
+                    crate::value::dim::undefined_key(&ArrayKey::Str(item.clone()), state)?;
                     Value::Null
                 }
             });
@@ -588,7 +591,7 @@ fn method_for(object: &ObjectRef, item: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use twig_value::object::{ClassBuilder, Object, PropertyStore};
+    use crate::value::object::{ClassBuilder, Object, PropertyStore};
 
     struct Thing {
         class: ClassRef,

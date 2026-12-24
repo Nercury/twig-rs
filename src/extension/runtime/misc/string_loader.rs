@@ -1,8 +1,8 @@
 //! The `template_from_string` function of the `StringLoaderExtension` (TWIG/src/Extension/StringLoaderExtension.php).
 
-use twig_value::object::{FunctionKind, Param};
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Value, convert};
+use crate::value::object::{FunctionKind, Param};
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Value, convert};
 
 use super::bind_injected;
 use crate::extension::runtime::{Call, CallResult};

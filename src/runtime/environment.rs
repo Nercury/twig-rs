@@ -7,10 +7,12 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use twig_date::DateContext;
-use twig_value::builtins::string::IconvBackend;
-use twig_value::object::ClassRef;
-use twig_value::{Array, Diagnostic, Level, PhpError, PhpResult, PhpString, ThrowableClass, Value};
+use crate::date::DateContext;
+use crate::value::builtins::string::IconvBackend;
+use crate::value::object::ClassRef;
+use crate::value::{
+    Array, Diagnostic, Level, PhpError, PhpResult, PhpString, ThrowableClass, Value,
+};
 
 use super::constants::Constants;
 use super::named_table::NamedTable;
@@ -109,7 +111,7 @@ pub struct EnvironmentOptions {
     /// file) and compiles it again if not; a cached template object is used again only while the templates it holds
     /// on to (its traits, its resolved parent) are current, so edits of layouts, includes, imported macros, `use`d and
     /// embedded templates show on the next render. Off, a template is compiled once for the life of the environment
-    /// and loading costs nothing more. See [Reloading templates](crate#reloading-templates).
+    /// and loading costs nothing more. See [Reloading templates](crate::guide::loaders_and_reload#reloading-templates).
     pub auto_reload: Option<bool>,
     /// `optimizations` (default `-1`, all).
     pub optimizations: i64,
@@ -152,7 +154,7 @@ impl EnvironmentOptions {
     /// ```
     pub fn true_twig() -> Self {
         EnvironmentOptions {
-            iconv_backend: Arc::new(twig_value::builtins::string::BasicIconv),
+            iconv_backend: Arc::new(crate::value::builtins::string::BasicIconv),
             regex_engine: Arc::new(super::regex::PcreRegex),
             ..Self::default()
         }
@@ -163,10 +165,10 @@ impl EnvironmentOptions {
 pub const DEFAULT_MAX_DEPTH: usize = 200;
 
 /// The default of [`EnvironmentOptions::iconv_backend`] (and of [`EscaperRuntime::new`]):
-/// [`Utf8Iconv`](twig_value::builtins::string::Utf8Iconv), which knows UTF-8 only and throws
+/// [`Utf8Iconv`](crate::value::builtins::string::Utf8Iconv), which knows UTF-8 only and throws
 /// `Error: iconv(): conversion of charset "X" is not supported by twig-rs` for any other charset.
 pub fn default_iconv_backend() -> Arc<dyn IconvBackend> {
-    Arc::new(twig_value::builtins::string::Utf8Iconv)
+    Arc::new(crate::value::builtins::string::Utf8Iconv)
 }
 
 impl Default for EnvironmentOptions {
@@ -504,6 +506,7 @@ impl TraitBlocks {
 }
 
 mod sealed {
+    #[allow(unnameable_types)] // that is what seals the trait
     pub trait Sealed {}
 }
 
@@ -1030,7 +1033,7 @@ impl Environment {
             )));
         }
         let mut globals = lock(&self.inner.globals);
-        let key = twig_value::ArrayKey::from_string(PhpString::from(name));
+        let key = crate::value::ArrayKey::from_string(PhpString::from(name));
         match &mut globals.resolved {
             Some(resolved) => {
                 resolved.insert(key, value);
@@ -1059,10 +1062,10 @@ impl Environment {
         let extension_globals = if parts.is_empty() {
             Array::new()
         } else {
-            twig_value::builtins::array::array_merge(&std::mem::take(&mut parts))
+            crate::value::builtins::array::array_merge(&std::mem::take(&mut parts))
                 .unwrap_or_default()
         };
-        let merged = twig_value::builtins::array::array_merge(&[
+        let merged = crate::value::builtins::array::array_merge(&[
             Value::Array(extension_globals),
             Value::Array(globals.globals.clone()),
         ])
@@ -1782,7 +1785,7 @@ impl Environment {
     ///
     /// The errors of compiling the template.
     pub fn create_template(&self, template: &[u8], name: Option<&str>) -> Result<TemplateWrapper> {
-        let hash = twig_value::builtins::format::hash_xxh128(template);
+        let hash = crate::value::builtins::format::hash_xxh128(template);
         let hash = hash.to_string_lossy();
         let name = match name {
             Some(name) => format!("{name} (string template {hash})"),
@@ -1857,7 +1860,7 @@ impl Environment {
 
     // ---- dates, constants, sandbox ------------------------------------------------------------------------------
 
-    /// The date context (default timezone, clock) of the date filters and functions.
+    /// The date context (default timezone, clock) of the date filters and functions ([`DateContext`] has an example).
     pub fn date_context(&self) -> &DateContext {
         &self.inner.date
     }

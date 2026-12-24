@@ -4,9 +4,9 @@
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use twig_date::{DateContext, TimeZoneObject, classes};
-use twig_value::object::{CallArgs, ObjectRef};
-use twig_value::{Diagnostics, PhpResult, Value};
+use crate::date::{DateContext, TimeZoneObject, classes};
+use crate::value::object::{CallArgs, ObjectRef};
+use crate::value::{Diagnostics, PhpResult, Value};
 
 use crate::runtime::Environment;
 

@@ -7,8 +7,8 @@
 //! `EscaperExtension::setDefaultStrategy()` (TWIG/src/Extension/EscaperExtension.php:105-113) do
 //! with such an array, so the engine gets plain Rust values.
 
-use twig_value::param::{UserArg, verify_user_arg};
-use twig_value::{
+use twig::value::param::{UserArg, verify_user_arg};
+use twig::value::{
     Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, ThrowableClass, Value, convert,
 };
 
@@ -225,7 +225,7 @@ mod tests {
         let mut options = Array::new();
         options.insert("cache", false);
         options.insert("strict_variables", true);
-        let mut d = twig_value::Collect::new();
+        let mut d = twig::value::Collect::new();
         let o = EnvironmentOptions::from_options(&options, &mut d).unwrap();
         assert!(d.take().is_empty());
         assert_eq!(o, EnvironmentOptions::harness_default());
@@ -247,7 +247,7 @@ mod tests {
         a.insert("autoescape", false);
         a.insert("charset", "utf8");
         a.insert("bogus", 1);
-        let mut d = twig_value::Collect::new();
+        let mut d = twig::value::Collect::new();
         let o = EnvironmentOptions::from_options(&a, &mut d).unwrap();
         assert!(o.debug && o.auto_reload);
         assert_eq!(o.autoescape, Autoescape::Disabled);

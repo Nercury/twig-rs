@@ -25,13 +25,13 @@
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use twig_value::object::{
+use twig::value::object::{
     CallArgs, CastTarget, ClassBuilder, ClassRef, FetchMode, FunctionKind, MethodParams, Object,
     ObjectIterator, ObjectRef, Param, PropertyCheck, PropertyEntry, PropertyPurpose, PropertyStore,
     builtin,
 };
-use twig_value::param::{self, Arg};
-use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
+use twig::value::param::{self, Arg};
+use twig::value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
 
 /// An XML element.
 #[derive(Debug)]
@@ -1374,7 +1374,7 @@ impl Object for SimpleXmlElement {
                     .unwrap_or_default();
                 Err(self.unsupported(&format!("::{name}()")))
             }
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(twig::value::object::undefined_method(&self.class, method)),
         }
     }
 

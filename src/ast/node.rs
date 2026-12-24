@@ -31,7 +31,7 @@ impl fmt::Debug for Node {
 }
 
 impl Clone for Node {
-    /// A deep clone, each level with [stack growth](twig_value::stack): bodies nest as deep as templates write them.
+    /// A deep clone, each level with [stack growth](crate::value::stack): bodies nest as deep as templates write them.
     fn clone(&self) -> Self {
         Node {
             kind: crate::stack::ensure_sufficient_stack(|| self.kind.clone()),

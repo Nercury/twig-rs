@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, LazyLock};
 
-use twig_value::object::{
+use crate::value::object::{
     CallArgs, ClassBuilder, ClassRef, Object, ObjectRef, PropertyStore, undefined_method,
 };
-use twig_value::{Array, Diagnostic, Diagnostics, PhpResult, PhpString, Value};
+use crate::value::{Array, Diagnostic, Diagnostics, PhpResult, PhpString, Value};
 
 use super::super::test_vectors::{markup, run_topic};
 use super::{EscaperCallback, EscaperRuntime};
@@ -81,8 +81,8 @@ fn test_object() -> Value {
 /// `$string.'**'.$charset` (`Twig\Tests\Runtime\escaper()`, the `star` escaper of the vectors).
 fn star_escaper() -> EscaperCallback {
     Arc::new(|value, charset, diag| {
-        let string = twig_value::ops::concat(value, &Value::from("**"), diag)?;
-        Ok(Value::String(twig_value::ops::concat(
+        let string = crate::value::ops::concat(value, &Value::from("**"), diag)?;
+        Ok(Value::String(crate::value::ops::concat(
             &Value::String(string),
             &Value::String(charset.clone()),
             diag,
@@ -371,7 +371,7 @@ fn values_that_are_not_strings() {
             b"html",
             Some(b"ISO-8859-1"),
             false,
-            &mut twig_value::Ignore,
+            &mut crate::value::Ignore,
         )
         .unwrap_err();
     assert!(
@@ -409,7 +409,7 @@ fn vector_escaper(name: &str) -> EscaperCallback {
         // fn ($s, $c) => get_debug_type($s)
         "type" => Arc::new(|value, _charset, _diag| {
             Ok(Value::from(
-                twig_value::types::get_debug_type(value).into_owned(),
+                crate::value::types::get_debug_type(value).into_owned(),
             ))
         }),
         // fn ($s, $c) => [$s]

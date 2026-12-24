@@ -4,7 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use twig_value::{PhpError, ThrowableClass};
+use crate::value::{PhpError, ThrowableClass};
 
 use crate::error::Error;
 use crate::lltl::FileId;
@@ -133,7 +133,7 @@ impl Exception {
         self
     }
 
-    /// The exception as a [`PhpError`], to pass it through `twig-value` code (an arrow function called by a sort
+    /// The exception as a [`PhpError`], to pass it through `twig::value` code (an arrow function called by a sort
     /// routine, a host object calling a template closure). The original exception rides along as the error's
     /// payload and comes back unchanged through [`Exception::from`].
     pub fn into_php_error(self) -> PhpError {
@@ -141,7 +141,7 @@ impl Exception {
             Kind::Php(error) => (error.class().clone(), error.message().clone()),
             Kind::Twig(error) => (
                 ThrowableClass::other(error.kind().class_name(), ThrowableClass::Exception),
-                twig_value::PhpString::from(error.message()),
+                crate::value::PhpString::from(error.message()),
             ),
         };
         PhpError::new(class, message).with_payload(Arc::new(self))

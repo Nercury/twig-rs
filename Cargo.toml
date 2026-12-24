@@ -1,28 +1,38 @@
 [package]
 name = "twig"
-version.workspace = true
+version = "0.2.0"
 description = "Twig template engine for Rust, aiming for exact compatibility with Twig for PHP."
 documentation = "https://docs.rs/twig"
-readme.workspace = true
+readme = "README.md"
 keywords = ["twig", "template", "templating", "html"]
 categories = ["template-engine", "web-programming"]
 edition.workspace = true
 rust-version.workspace = true
-# BSD-3-Clause: twig-rs, the ported Twig 3.31.1 and its vendored fixtures (with the Zend Framework escaper code Twig
-# adapted). PHP-3.01, Zend-2.0: ported php-src code. MIT: templates/fos_login.html.twig (FOSUserBundle). See NOTICE.
-license = "BSD-3-Clause AND PHP-3.01 AND Zend-2.0 AND MIT"
+# BSD-3-Clause: twig-rs, the ported Twig 3.31.1 (with the Zend Framework escaper code Twig adapted), PHP's MT19937, the
+# vendored PCRE2. PHP-3.01, Zend-2.0: ported php-src code. MIT: timelib, musl and Arm optimized-routines math, libc++'s
+# std::sort, ucdata, templates/fos_login.html.twig (FOSUserBundle). ISC, Zlib, Apache-1.0, dtoa: parts of php-src.
+# Unicode-3.0: the Unicode Character Database tables. BSD-2-Clause: PCRE2's JIT compiler sljit. See NOTICE.
+license = "BSD-3-Clause AND BSD-2-Clause AND PHP-3.01 AND Zend-2.0 AND MIT AND ISC AND Zlib AND Apache-1.0 AND dtoa AND Unicode-3.0"
 repository.workspace = true
 authors.workspace = true
 # The published package is the library with its examples and licence files. The fixture suite, the oracle vectors,
-# the benchmarks and the plans/reference/research documents stay in the repository; the tests that read them are
-# left out with them, so they run in the workspace only.
+# the benchmarks, the generators and the plans/reference/research documents stay in the repository; the tests that read
+# them are left out with them, so they run in the workspace only.
 include = [
-    "/src/**",
+    "/build.rs",
+    "/build/**",
+    "/src/**/*.rs",
+    "/src/**/*.md",
+    "/src/timelib/tzdb/timezonedb.bin",
+    "/vendor/pcre2/**",
     "/examples/**",
+    # the JSON reader of the unit tests
+    "/tests/common/mod.rs",
     "/templates/fos_login.html.twig",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE",
+    "/LICENSE-timelib",
     "/NOTICE",
 ]
 
@@ -32,32 +42,49 @@ include = [
 default = ["serde"]
 # `twig::to_value` / `twig::to_context`: template data from anything that implements serde's `Serialize`. On by
 # default; `default-features = false` builds twig without serde.
-serde = ["twig-value/serde"]
+serde = ["dep:serde"]
 # Compiles in the components that are exactly PHP's where the default build draws a line: PCRE2 for `matches` (built from
 # C: needs a C compiler) and the charsets other than UTF-8. An environment uses them when it is told to
 # (`EnvironmentOptions::true_twig()`); the feature alone changes nothing.
-true-twig = ["dep:twig-pcre", "twig-value/legacy-charsets"]
+true-twig = ["dep:cc"]
+# Not for users: opens the private modules to this repository's own tests (`twig::internals`), which turn it on through
+# `twig-test-support`. No promise of any kind holds for what it shows.
+_internals = []
 
 [dependencies]
-regex.workspace = true
-regex-syntax.workspace = true
-memchr.workspace = true
-foldhash.workspace = true
-twig-value.workspace = true
-# Optional (feature `true-twig`): the only dependency that needs a C compiler.
-twig-pcre = { workspace = true, optional = true }
-twig-unicode.workspace = true
-twig-date.workspace = true
+regex = "1.13"
+# The parser under `regex`: the kind and place of an error in a `matches` pattern.
+regex-syntax = "0.8"
+indexmap = "2.14"
+foldhash = "0.2"
+memchr = "2.8"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+# The copy-on-write tables of arrays (an `Arc` without weak references: an unshared table is told by a load).
+triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
+# Optional (feature `serde`). Not the workspace entry, which adds `derive`: the library only needs the traits.
+serde = { version = "1", optional = true }
+
+# The stack segments of the recursions whose depth templates and their data decide (src/value/stack.rs), on the targets
+# corosensei switches stacks on (the condition of `stack::segment`). It does so in inline assembly: no C compiler or
+# assembler runs at build time.
+[target.'cfg(all(any(unix, windows), any(target_arch = "x86_64", target_arch = "x86", all(target_arch = "aarch64", not(windows)), all(target_arch = "arm", not(windows), not(target_vendor = "apple")), target_arch = "riscv64", target_arch = "riscv32", target_arch = "loongarch64")))'.dependencies]
+corosensei = "0.3.4"
+
+[build-dependencies]
+# Optional (feature `true-twig`): compiles PCRE2.
+cc = { version = "1", optional = true }
 
 [dev-dependencies]
-libtest-mimic.workspace = true
+libtest-mimic = "0.8"
 serde.workspace = true
-# float_roundtrip: exact parsing of the floats of the oracle corpus (DateInterval fractions).
-serde_json = { workspace = true, features = ["float_roundtrip"] }
-# The fixture harness: the oracle corpus, its DATA trees as values, the PHP test classes.
-twig-test-support.workspace = true
-# The benchmarks in benches/ (see benches/README.md).
-criterion.workspace = true
+# float_roundtrip: exact parsing of the floats of the oracle vectors (DateInterval fractions, coordinates).
+serde_json.workspace = true
+# The fixture harness: the oracle corpus, its DATA trees as values, the PHP test classes. It depends on twig itself and
+# turns `_internals` on for every test.
+twig-test-support = { path = "crates/twig-test-support" }
+# The benchmarks in benches/ (see benches/README.md). Without the default rayon and plotters features: fewer
+# dependencies; HTML reports then need gnuplot installed.
+criterion = { version = "0.8", default-features = false }
 
 # The Twig 3.31.1 fixture suite (libtest-mimic runner, see the header of tests/fixtures.rs).
 [[test]]
@@ -74,50 +101,26 @@ harness = false
 name = "render"
 harness = false
 
-[lints]
-workspace = true
+[lints.rust]
+# Only src/pcre, which wraps the PCRE2 C library, allows it; a build without `true-twig` forbids it (src/lib.rs).
+unsafe_code = "deny"
+# A public item must not hand out a type of a private module that a host cannot name.
+unnameable_types = "warn"
 
 [workspace]
 members = ["crates/*"]
 # The web framework examples are a workspace of their own (examples-web/README.md): their dependencies stay out of
-# this workspace's lock file, checks and MSRV.
-exclude = ["examples-web"]
+# this workspace's lock file, checks and MSRV. The tools run by hand are too.
+exclude = ["examples-web", "tools", "research"]
 resolver = "3"
 
 [workspace.package]
-# Every crate has the same version; the path dependencies below name it too.
-version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 repository = "https://github.com/Nercury/twig-rs"
 authors = ["Nerijus Arlauskas <nercury@gmail.com>"]
-# The README of the repository, which is the `twig` package's; each published sub-crate has a README of its own.
-readme = "README.md"
 
 [workspace.dependencies]
-# The published crates: a path for the workspace and a version for crates.io.
-twig-value = { path = "crates/twig-value", version = "0.2.0" }
-twig-unicode = { path = "crates/twig-unicode", version = "0.2.0" }
-twig-pcre = { path = "crates/twig-pcre", version = "0.2.0" }
-twig-timelib = { path = "crates/twig-timelib", version = "0.2.0" }
-twig-date = { path = "crates/twig-date", version = "0.2.0" }
-# Unpublished (dev-dependency only): no version, so `cargo package` drops it from twig's published manifest.
-twig-test-support = { path = "crates/twig-test-support" }
-regex = "1.13"
-# The parser under `regex`: the kind and place of an error in a `matches` pattern.
-regex-syntax = "0.8"
-indexmap = "2.14"
-foldhash = "0.2"
-memchr = "2.8"
-# The stack segments of the recursions whose depth templates and their data decide (twig_value::stack): it switches
-# stacks in inline assembly, so no C compiler or assembler runs at build time; MIT OR Apache-2.0.
-corosensei = "0.3.4"
-cc = "1"
-libtest-mimic = "0.8"
+twig = { path = ".", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-# Without the default rayon and plotters features: fewer dependencies; HTML reports then need gnuplot installed.
-criterion = { version = "0.8", default-features = false }
-
-[workspace.lints.rust]
-unsafe_code = "forbid"
+serde_json = { version = "1", features = ["float_roundtrip"] }

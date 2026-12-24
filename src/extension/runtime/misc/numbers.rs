@@ -1,9 +1,9 @@
 //! The number filters: `abs` (PHP's `abs()`), `round` (`CoreExtension::round()`) and `number_format`
 //! (`CoreExtension::formatNumber()`).
 
-use twig_value::builtins::format;
-use twig_value::object::{FunctionKind, Param};
-use twig_value::{Diagnostics, Value, convert};
+use crate::value::builtins::format;
+use crate::value::object::{FunctionKind, Param};
+use crate::value::{Diagnostics, Value, convert};
 
 use super::settings::{CoreSettings, core_settings};
 use super::{bind, twig_error};
@@ -27,7 +27,7 @@ pub(super) fn abs(call: &mut Call<'_>) -> CallResult {
 
 /// Twig: `CoreExtension::round($value, $precision = 0, $method = 'common')`: `round((float) $value, $precision)`, or
 /// `ceil`/`floor` of `$value * 10 ** $precision` divided by `10 ** $precision`; any other method is `The "round"
-/// filter only supports the "common", "ceil", and "floor" methods.` (`twig-value`'s
+/// filter only supports the "common", "ceil", and "floor" methods.` (`crate::value`'s
 /// [`twig_round`](format::twig_round)).
 pub(super) fn round(call: &mut Call<'_>) -> CallResult {
     let args = bind(

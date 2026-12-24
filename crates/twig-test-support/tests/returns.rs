@@ -11,9 +11,9 @@
 //! ```
 
 use serde_json::{Value as Json, json};
+use twig::value::object::{CallArgs, ObjectRef};
+use twig::value::{Array, Diagnostic, Diagnostics, PhpError, PhpResult, Throw, Value};
 use twig_test_support::classes::userland::{UserClass, UserObject};
-use twig_value::object::{CallArgs, ObjectRef};
-use twig_value::{Array, Diagnostic, Diagnostics, PhpError, PhpResult, Throw, Value};
 
 fn load() -> Json {
     let path = format!("{}/tests/vectors/returns.json", env!("CARGO_MANIFEST_DIR"));

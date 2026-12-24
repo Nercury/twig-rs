@@ -19,7 +19,7 @@ use twig::escaper::{
     escape_url, guess, implied_strategies, invalid_strategy_message,
 };
 use twig::runtime::Utf8Iconv;
-use twig_value::{Diagnostic, Ignore};
+use twig::value::{Diagnostic, Ignore};
 
 /// `(new EscaperRuntime())->escape($string, $strategy)` for a string, with the default `UTF-8` charset.
 fn esc(string: &str, strategy: &str) -> String {

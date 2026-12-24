@@ -3,7 +3,7 @@
 //!
 //! | class | implementation |
 //! |---|---|
-//! | `stdClass`, `ArrayObject`, `ArrayIterator` | `twig-value` |
+//! | `stdClass`, `ArrayObject`, `ArrayIterator` | `twig::value` |
 //! | `Twig\Tests\TwigTestFoo`, `MagicCallStub`, `ToStringStub`, `CountableStub`, `IteratorAggregateStub`, `SimpleIteratorForTesting` | [`userland`] (TWIG/tests/IntegrationTest.php) |
 //! | `Twig\Tests\DummyBackedEnum`, `DummyUnitEnum` | enums in [`fixture_class_table`] (TWIG/tests/Dummy*Enum.php) |
 //! | inline DATA classes (`TwigTestStringy`, `TwigTestHolder`, `TestClassForMagicCallAttributes`, `MyObj`, `UserForAutoEscapeTest`, `ItemsIterator`, `ItemsIteratorCountable`, two anonymous classes) | [`userland`] |
@@ -19,12 +19,12 @@ pub mod userland;
 
 use std::sync::{Arc, LazyLock};
 
-use twig_value::object::builtin::ClassTable;
-use twig_value::object::{
+use twig::value::object::builtin::ClassTable;
+use twig::value::object::{
     ArrayIterator, ArrayObject, CallArgs, ClassBuilder, ClassRef, EnumBacking, ObjectRef, StdClass,
     Visibility, unmangle_property_name,
 };
-use twig_value::{Diagnostic, PhpString, Value};
+use twig::value::{Diagnostic, PhpString, Value};
 
 use crate::convert::{Converter, Unsupported};
 use crate::typed::{Key, ObjectNode, TypedNode};
@@ -68,7 +68,7 @@ static CLASS_TABLE: LazyLock<ClassTable> = LazyLock::new(|| {
 });
 
 /// The classes a template can name in the fixture harness (`constant('Twig\\Tests\\TwigTestFoo::BAR_NAME')`,
-/// `enum('Twig\\Tests\\DummyBackedEnum')`): `twig-value`'s built-ins, the helper classes of
+/// `enum('Twig\\Tests\\DummyBackedEnum')`): `twig::value`'s built-ins, the helper classes of
 /// `tests/IntegrationTest.php` (loaded by the harness), the `Twig\Tests` dummy enums (autoloaded on
 /// demand) and the internal classes this crate implements. Classes declared inline by one fixture's
 /// DATA are not listed: in PHP they only exist after that DATA ran.
@@ -153,9 +153,9 @@ fn std_class(o: &ObjectNode, cx: &mut Converter<'_>) -> Value {
 fn array_object(o: &ObjectNode, cx: &mut Converter<'_>) -> Value {
     let is_iterator = o.class == "ArrayIterator";
     let obj = if is_iterator {
-        ArrayIterator::new(twig_value::Array::new()).into_ref()
+        ArrayIterator::new(twig::value::Array::new()).into_ref()
     } else {
-        ArrayObject::new(twig_value::Array::new()).into_ref()
+        ArrayObject::new(twig::value::Array::new()).into_ref()
     };
     let v = Value::Object(obj.clone());
     cx.register(o.id, v.clone());
@@ -288,7 +288,7 @@ fn simple_xml(o: &ObjectNode, cx: &mut Converter<'_>) -> Value {
 
 fn userland_object(kind: UserClass, o: &ObjectNode, cx: &mut Converter<'_>) -> Value {
     let obj = UserObject::new_without_constructor(kind, &o.class);
-    let class = twig_value::object::Object::class(&obj).clone();
+    let class = twig::value::object::Object::class(&obj).clone();
     let ok = check_class(o, &class, cx);
     let handle = ObjectRef::new(obj);
     let v = Value::Object(handle.clone());

@@ -2,12 +2,12 @@
 
 use std::sync::LazyLock;
 
-use twig_value::object::{
+use crate::value::object::{
     CallArgs, CastTarget, ClassBuilder, ClassRef, FunctionKind, MethodParams, Object, ObjectRef,
     Param, PropertyInfo, PropertyStore, Visibility, builtin, std_cast,
 };
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{
     Array, ArrayKey, Diagnostics, KeyContext, PhpError, PhpResult, PhpString, Value, convert,
 };
 
@@ -283,7 +283,7 @@ impl Object for Markup {
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
         let Some(params) = markup_params(method) else {
-            return Err(twig_value::object::undefined_method(&CLASS, method));
+            return Err(crate::value::object::undefined_method(&CLASS, method));
         };
         let declared = CLASS.method(method).map_or(method, |m| m.name.as_ref());
         let function = format!("{MARKUP_CLASS}::{declared}");
@@ -367,7 +367,7 @@ mod tests {
         assert!(inner.is_safe_for(b"html", &mut diag).unwrap());
         assert!(inner.is_safe_for(b"html_attr_relaxed", &mut diag).unwrap());
         assert!(!inner.is_safe_for(b"js", &mut diag).unwrap());
-        let dump = twig_value::dump::var_dump(&Value::Object(markup.clone()), &mut diag).unwrap();
+        let dump = crate::value::dump::var_dump(&Value::Object(markup.clone()), &mut diag).unwrap();
         let dump = String::from_utf8_lossy(&dump).into_owned();
         assert!(
             dump.contains("[\"content\":\"Twig\\Markup\":private]=>"),
@@ -386,7 +386,7 @@ mod tests {
     fn construct_assigns_like_php() {
         let markup = Markup::create(PhpString::from("x"), Some("UTF-8".into()), None);
         let mut diag = Vec::new();
-        let construct = |args: CallArgs, diag: &mut Vec<twig_value::Diagnostic>| {
+        let construct = |args: CallArgs, diag: &mut Vec<crate::value::Diagnostic>| {
             markup.call_method("__construct", args, diag)
         };
         let args = CallArgs::new()

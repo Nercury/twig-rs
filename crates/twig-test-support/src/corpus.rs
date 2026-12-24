@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use twig_value::PhpString;
+use twig::value::PhpString;
 
 use crate::compare::{CompareOptions, compare_trees};
 use crate::json::{ErrorInfo, false_or_string, field_bytes, ordered_map};

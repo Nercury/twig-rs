@@ -9,7 +9,7 @@
 //! | tests `empty`, `iterable`, `mapping`, `sequence` | `CoreExtension::testEmpty`, `is_iterable()`, `CoreExtension::testMapping`, `CoreExtension::testSequence` |
 //!
 //! Each runtime ports its PHP method in upstream's evaluation order: arguments are bound like PHP binds them to
-//! the userland method (or internal function), the PHP functions the method calls are the `twig-value` builtins
+//! the userland method (or internal function), the PHP functions the method calls are the `crate::value` builtins
 //! with their argument coercion and verbatim messages, and `Traversable` values are consumed through the object
 //! protocol with PHP's call order (`IteratorAggregate::getIterator()` method calls, `foreach`, `iterator_to_array()`,
 //! the SPL iterators of [`iterators`]). The arrows of `filter` and `sort` are checked like a `callable` parameter,
@@ -24,12 +24,12 @@ mod text;
 pub use random::mt_srand;
 pub(crate) use random::with_mt_rand;
 
-use twig_value::builtins::array::{self as php_array, SORT_REGULAR};
-use twig_value::builtins::string::implode_frameless;
-use twig_value::object::{CallArgs, FunctionKind, ObjectRef, Param};
-use twig_value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::types::get_debug_type;
-use twig_value::{
+use crate::value::builtins::array::{self as php_array, SORT_REGULAR};
+use crate::value::builtins::string::implode_frameless;
+use crate::value::object::{CallArgs, FunctionKind, ObjectRef, Param};
+use crate::value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::types::get_debug_type;
+use crate::value::{
     Array, ArrayKey, Diagnostics, FetchMode, KeyContext, Number, PhpError, PhpString, Value,
     compare, convert, dim, object, ops,
 };
@@ -256,7 +256,7 @@ fn batch(call: &mut Call<'_>) -> CallResult {
     }
     let ceiled = match param::parse_number(&size, &Arg::new("ceil", 1, "num"), diag)? {
         Number::Int(i) => i as f64,
-        Number::Float(f) => twig_value::math::ceil(f),
+        Number::Float(f) => crate::value::math::ceil(f),
     };
     let size = convert::to_long(&Value::Float(ceiled), diag)?;
     let items = to_array_with(items, &preserve_keys, diag)?;
@@ -1060,7 +1060,7 @@ mod tests {
     };
     use crate::loader::ArrayLoader;
     use crate::runtime::{DiagnosticsPolicy, Environment, EnvironmentOptions, Notice};
-    use twig_value::Level;
+    use crate::value::Level;
 
     fn vectors(file: &str) -> serde_json::Value {
         let path = format!(
@@ -1139,7 +1139,7 @@ mod tests {
                 ],
                 FunctionKind::Internal,
             )?);
-            Ok(twig_value::builtins::format::json_encode(
+            Ok(crate::value::builtins::format::json_encode(
                 &value,
                 Some(&flags),
                 Some(&depth),
@@ -1219,6 +1219,9 @@ mod tests {
     /// `random` and `shuffle` share it as in PHP (regenerate with tests/vectors/callables/arrays/arrays.gen.py).
     #[test]
     fn seeded_random_matches_php() {
+        if crate::without_vectors() {
+            return;
+        }
         let cases = vectors("random.gen.json");
         let results = vectors("random.json");
         let cases = cases["cases"].as_array().expect("cases");
@@ -1235,6 +1238,9 @@ mod tests {
     /// The deterministic `random` cases of the `functions` vectors through this module's port.
     #[test]
     fn deterministic_random_matches_php() {
+        if crate::without_vectors() {
+            return;
+        }
         let cases = vectors("functions.gen.json");
         let results = vectors("functions.json");
         let cases = cases["cases"].as_array().expect("cases");

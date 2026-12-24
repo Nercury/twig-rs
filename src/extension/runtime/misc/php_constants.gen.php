@@ -1,7 +1,7 @@
 <?php
 // Generates php_constants.rs: the global constants of PHP 8.5.13 that the oracle defines in the extensions whose
 // behaviour twig-rs reproduces (Core, standard, pcre, json, mbstring, iconv, random), with the oracle's values and
-// the deprecation suffixes of `#[\Deprecated]` constants. `ext/date` constants come from twig-date; resources
+// the deprecation suffixes of `#[\Deprecated]` constants. `ext/date` constants come from src/date; resources
 // (STDIN, STDOUT, STDERR) are not modelled.
 //
 // Regenerate from the repository root (Git Bash on Windows needs MSYS_NO_PATHCONV=1):

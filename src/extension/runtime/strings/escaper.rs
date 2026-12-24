@@ -6,10 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use twig_value::builtins::string::IconvBackend;
-use twig_value::object::{CallArgs, FunctionKind, ObjectRef, Param};
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Diagnostics, PhpString, Value, convert};
+use crate::value::builtins::string::IconvBackend;
+use crate::value::object::{CallArgs, FunctionKind, ObjectRef, Param};
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Diagnostics, PhpString, Value, convert};
 
 use super::{Call, CallResult};
 use crate::error::Error;
@@ -17,8 +17,8 @@ use crate::escaper::{self, BUILTIN_STRATEGIES, EscapeError, Strategy, implied_st
 use crate::extension::TwigCallable;
 use crate::extension::runtime::CallableRuntime;
 use crate::runtime::{Markup, default_iconv_backend};
+use crate::value::Array;
 use crate::vm::VmState;
-use twig_value::Array;
 
 /// A custom escaper registered with [`EscaperRuntime::set_escaper`]: called with the value to escape and the
 /// charset (the `$charset` argument of the filter, or the runtime's charset), it returns the escaped value.

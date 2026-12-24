@@ -1,7 +1,7 @@
 //! The objects `twig-test-support`'s converter leaves to its caller, created on the case's
 //! environment as the oracle's data code created them: `Twig\Markup` (the runtime's [`Markup`]),
 //! `Twig\TemplateWrapper` (`$twig->load()`), `DateTime`, `DateTimeImmutable`, `DateTimeZone`,
-//! `DateInterval` and `DatePeriod` (`twig-date`, on the environment's date context). Resources are
+//! `DateInterval` and `DatePeriod` (`src/date`, on the environment's date context). Resources are
 //! declined: their ids are process state.
 //!
 //! For the date classes the oracle also records `get_object_vars()` (`props`, research/php-oracle
@@ -21,14 +21,16 @@
 
 use std::collections::HashSet;
 
+use twig::internals::date::{
+    DateObject, DatePeriodObject, IntervalObject, TimeZoneObject, classes,
+};
 use twig::runtime::{Environment, Markup};
+use twig::value::object::{CallArgs, ObjectRef, PropertyPurpose};
 use twig::value::{Array, ArrayKey, Diagnostic, Number, PhpError, PhpResult, PhpString, Value};
-use twig_date::{DateObject, DatePeriodObject, IntervalObject, TimeZoneObject, classes};
 use twig_test_support::{
     DateIntervalSpec, FactoryRequest, Item, Key, ObjectFactory, ObjectNode, PhpState, RequestKind,
     TypedNode,
 };
-use twig_value::object::{CallArgs, ObjectRef, PropertyPurpose};
 
 use super::json::Json;
 

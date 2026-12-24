@@ -33,6 +33,7 @@ use std::sync::{Arc, LazyLock};
 
 use twig::escaper::DefaultStrategy;
 use twig::extension::{DebugExtension, StringLoaderExtension};
+use twig::internals::date::{DateObject, IntervalObject, TimeZoneObject, classes};
 use twig::loader::ArrayLoader;
 use twig::runtime::{DiagnosticsPolicy, Environment, EnvironmentOptions, Markup, Notice};
 use twig::value::object::{
@@ -42,7 +43,6 @@ use twig::value::object::{
 use twig::value::{
     Array, ArrayKey, Diagnostic, Diagnostics, Level, PhpError, PhpResult, PhpString, Value,
 };
-use twig_date::{DateObject, IntervalObject, TimeZoneObject, classes};
 
 use common::{Json, base64_decode};
 

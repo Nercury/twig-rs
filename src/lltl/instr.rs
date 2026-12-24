@@ -39,7 +39,7 @@ pub enum NameMode {
 }
 
 /// A binary operator that maps to one PHP operator. Twig: the `operator()` of the `AbstractBinary` subclasses
-/// (TWIG/src/Node/Expression/Binary/), evaluated with `twig-value`'s PHP 8.5 operator semantics.
+/// (TWIG/src/Node/Expression/Binary/), evaluated with `twig::value`'s PHP 8.5 operator semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BinaryOp {
     /// `+` (AddBinary).

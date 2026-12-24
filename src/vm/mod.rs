@@ -8,9 +8,9 @@
 //!
 //! Everything a render shares lives in one owned state: the environment, the stack of active units (which becomes the
 //! trace of an exception, for Twig's line guessing) and the routing of PHP diagnostics to the environment's policy.
-//! That state is also the [`twig_value::Diagnostics`] sink of every value-level operation, so a template closure
-//! called back from `twig-value` code (a sort comparator, a host object method) reaches the running VM through
-//! [`twig_value::Diagnostics::host`].
+//! That state is also the [`crate::value::Diagnostics`] sink of every value-level operation, so a template closure
+//! called back from `twig::value` code (a sort comparator, a host object method) reaches the running VM through
+//! [`crate::value::Diagnostics::host`].
 //!
 //! Errors are [`Exception`]s: Twig errors or other PHP throwables. The template that handles one
 //! (`Template::handleException()`) gives a Twig error its source and guessed line, and wraps anything else in

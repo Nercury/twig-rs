@@ -117,7 +117,7 @@ pub trait Extension: Send + Sync + 'static {
 
     /// The globals of an extension implementing Twig's `GlobalsInterface` (`getGlobals()`); `None` for extensions
     /// that do not implement it.
-    fn globals(&self) -> Option<twig_value::Array> {
+    fn globals(&self) -> Option<crate::value::Array> {
         None
     }
 

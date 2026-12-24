@@ -5,7 +5,7 @@ Coming from minijinja or Tera: how Twig's syntax differs from Jinja's, and the A
 Choose twig-rs when you have Twig templates (from a PHP or Symfony project, or designers who know Twig), when you
 need output identical to PHP's during a migration, or when untrusted users write templates and you want Twig's
 sandbox with an allow-list policy. Choose another engine when your templates are Jinja already, when build time and
-binary size matter most (twig-rs links date and Unicode tables: about 6.6 MB for a release
+binary size matter most (twig-rs links date and Unicode tables: about 6.5 MB for a release
 hello world), or when you want templates checked at compile time (Askama).
 
 # The syntax

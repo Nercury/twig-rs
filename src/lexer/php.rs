@@ -1,8 +1,7 @@
 //! The small slice of PHP behaviour the lexer and the token stream depend on.
 //!
-//! These helpers stay private to the root crate: the canonical PHP value semantics live in `twig-value`, which the
-//! root crate must not depend on yet. Once it can, [`float_to_string`] should be replaced by the `twig-value`
-//! implementation of the same algorithm.
+//! The canonical PHP value semantics live in [`crate::value`]; what is here twice (such as [`float_to_string`]) is to
+//! be replaced by them (research/pure-rust.md §3.1).
 
 use std::borrow::Cow;
 

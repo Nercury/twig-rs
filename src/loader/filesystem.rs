@@ -82,13 +82,13 @@ const DIRECTORY_SEPARATOR: u8 = std::path::MAIN_SEPARATOR as u8;
 /// ```
 /// use twig::loader::{FilesystemLoader, Loader};
 ///
-/// let loader = FilesystemLoader::new(["tests/loader_fixtures/Loader/Fixtures/normal"])?;
-/// loader.add_path("tests/loader_fixtures/Loader/Fixtures/named", "named")?;
-/// assert_eq!(loader.get_source_context("index.html")?.code(), b"path\n");
-/// assert_eq!(loader.get_source_context("@named/./index.html")?.name(), "@named/index.html");
+/// let loader = FilesystemLoader::new(["examples/templates/app"])?;
+/// loader.add_path("examples/templates/ui", "ui")?;
+/// assert!(loader.exists("login.html.twig"));
+/// assert_eq!(loader.get_source_context("@ui/./alert.html.twig")?.name(), "@ui/alert.html.twig");
 /// assert_eq!(
-///     loader.get_source_context("../index.html").unwrap_err().to_string(),
-///     "Looks like you try to load a template outside configured directories (../index.html).",
+///     loader.get_source_context("../ui/alert.html.twig").unwrap_err().to_string(),
+///     "Looks like you try to load a template outside configured directories (../ui/alert.html.twig).",
 /// );
 /// # Ok::<(), twig::Error>(())
 /// ```
@@ -721,7 +721,7 @@ mod php {
     use std::io::{self, Read as _};
 
     use super::{os_path, os_to_bytes, plain_files_path, strip_verbatim_prefix};
-    use twig_value::{PhpError, ThrowableClass};
+    use crate::value::{PhpError, ThrowableClass};
 
     use crate::{Error, Result};
 
@@ -977,6 +977,9 @@ mod tests {
 
     #[test]
     fn is_absolute_path_matches_twig() {
+        if crate::without_vectors() {
+            return;
+        }
         let vectors = vectors();
         let cases = vectors["is_absolute_path"].as_array().expect("array");
         assert!(cases.len() > 50_000, "the vector file looks truncated");
@@ -999,6 +1002,9 @@ mod tests {
 
     #[test]
     fn names_are_normalized_parsed_and_validated_like_twig() {
+        if crate::without_vectors() {
+            return;
+        }
         let vectors = vectors();
         let cases = vectors["names"].as_array().expect("array");
         assert!(cases.len() > 10_000, "the vector file looks truncated");

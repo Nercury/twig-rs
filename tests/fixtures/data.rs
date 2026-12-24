@@ -2,8 +2,8 @@
 //! the oracle's typed trees (`tests/twig/oracle-corpus.json` and its supplement); the objects that crate leaves to
 //! its caller are created here, as the DATA code created them: `Twig\Markup` (the runtime's [`Markup`]),
 //! `Twig\TemplateWrapper` (`$twig->load()` on the case's environment, after the load phase), `DateTime`,
-//! `DateTimeImmutable`, `DateTimeZone` and `DateInterval` (`twig-date`, on the environment's `DateContext`) and a
-//! stand-in for resources, which `twig-value` does not model (`reference/deviations.md`, fixture data).
+//! `DateTimeImmutable`, `DateTimeZone` and `DateInterval` (`src/date`, on the environment's `DateContext`) and a
+//! stand-in for resources, which `twig::value` does not model (`reference/deviations.md`, fixture data).
 //!
 //! The PHP state recorded right before rendering ([`PhpState`]) is applied to the environment: the PHP default
 //! timezone (`date_default_timezone_set()` in DATA) and the `CoreExtension` settings DATA changed
@@ -11,10 +11,10 @@
 
 use std::sync::LazyLock;
 
+use twig::internals::date::{DateObject, IntervalObject, TimeZoneObject, classes};
 use twig::runtime::{Environment, Markup};
 use twig::value::object::{CallArgs, ClassBuilder, ClassRef, Object, ObjectRef};
 use twig::value::{Array, Diagnostic, Diagnostics, PhpError, PhpResult, PhpString, Value};
-use twig_date::{DateObject, IntervalObject, TimeZoneObject, classes};
 use twig_test_support::{
     Case, DateIntervalSpec, FactoryRequest, ObjectFactory, PhpState, RequestKind,
 };

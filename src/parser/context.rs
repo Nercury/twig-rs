@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use twig_value::ThrowableClass;
+use crate::value::ThrowableClass;
 
 use super::{DEFAULT_MAX_NESTING_LEVEL, Parser, TokenStream};
 use crate::ast::Node;

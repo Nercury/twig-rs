@@ -1,4 +1,4 @@
-//! Typed trees → `twig_value::Value`.
+//! Typed trees → `twig::value::Value`.
 //!
 //! The conversion is exact: ints and floats keep their bits, strings their bytes, arrays their
 //! order and key types, and objects their identity (a `ref` node yields the very `ObjectRef` its
@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use twig_value::{Array, ArrayKey, PhpError, PhpString, Value};
+use twig::value::{Array, ArrayKey, PhpError, PhpString, Value};
 
 use crate::classes;
 use crate::factory::{FACTORY_CLASSES, FactoryRequest, ObjectFactory, RequestKind};
@@ -402,7 +402,7 @@ impl<'f> Converter<'f> {
             let key = match &item.key {
                 Key::Int(i) => ArrayKey::Int(*i),
                 Key::Str(s) => {
-                    if twig_value::key::handle_numeric_str(s.as_bytes()).is_some() {
+                    if twig::value::key::handle_numeric_str(s.as_bytes()).is_some() {
                         self.invalid(format!(
                             "array key {:?} would be an int key in PHP",
                             s.to_string_lossy()

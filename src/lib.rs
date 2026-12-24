@@ -64,7 +64,12 @@
 //! [`reference/deviations.md`](https://github.com/Nercury/twig-rs/blob/master/reference/deviations.md); any other
 //! difference is a bug.
 
+#![cfg_attr(not(feature = "true-twig"), forbid(unsafe_code))]
+
 pub mod ast;
+#[allow(dead_code, unused_imports)]
+// plans/roadmap.md, phase 6: the code nothing reaches is still to be deleted
+mod date;
 pub mod deprecation;
 pub mod error;
 pub mod escaper;
@@ -74,10 +79,23 @@ pub mod lexer;
 pub mod lltl;
 pub mod loader;
 pub mod parser;
+#[cfg(feature = "true-twig")]
+#[cfg_attr(not(feature = "_internals"), allow(dead_code, unused_imports))]
+#[allow(unsafe_code)]
+#[deny(unsafe_op_in_unsafe_fn)]
+#[warn(missing_docs)]
+mod pcre;
 pub mod runtime;
 pub mod source;
 mod stack;
+#[cfg_attr(not(feature = "_internals"), allow(dead_code, unused_imports))]
+#[warn(missing_docs)]
+mod timelib;
 pub mod token_parser;
+#[cfg_attr(not(feature = "_internals"), allow(dead_code, unused_imports))]
+#[warn(missing_docs)]
+mod unicode;
+pub mod value;
 pub mod visitor;
 pub mod vm;
 
@@ -89,12 +107,29 @@ pub use extension::{
 pub use loader::{ArrayLoader, ChainLoader, FilesystemLoader, Loader};
 pub use runtime::{Environment, EnvironmentOptions, Markup, SecurityPolicy, TemplateWrapper};
 pub use source::Source;
-/// The PHP value model (the `twig-value` crate): template contexts are [`value::Array`]s of [`value::Value`]s.
-pub use twig_value as value;
-pub use twig_value::object::{Object, ObjectBuilder};
+pub use value::object::{Object, ObjectBuilder};
 #[cfg(feature = "serde")]
-pub use twig_value::serde::to_value;
-pub use twig_value::{Array, PhpString, Value};
+pub use value::serde::to_value;
+pub use value::{Array, PhpString, Value};
+
+/// The private modules, for this repository's own tests (feature `_internals`). Not an API.
+#[cfg(feature = "_internals")]
+#[doc(hidden)]
+pub mod internals {
+    pub mod date {
+        pub use crate::date::*;
+    }
+    #[cfg(feature = "true-twig")]
+    pub mod pcre {
+        pub use crate::pcre::*;
+    }
+    pub mod timelib {
+        pub use crate::timelib::*;
+    }
+    pub mod unicode {
+        pub use crate::unicode::*;
+    }
+}
 
 /// The names most programs use: `use twig::prelude::*;`.
 ///
@@ -145,15 +180,15 @@ pub mod prelude {
 /// The [`value::serde::Error`] of the serialization (see [`value::serde::to_array`]) as a `LogicException`
 /// ([`ErrorKind::Logic`]).
 #[cfg(feature = "serde")]
-pub fn to_context<T: ?Sized + twig_value::serde::Serialize>(value: &T) -> Result<Array> {
-    Ok(twig_value::serde::to_array(value)?)
+pub fn to_context<T: ?Sized + value::serde::Serialize>(value: &T) -> Result<Array> {
+    Ok(value::serde::to_array(value)?)
 }
 
 #[cfg(feature = "serde")]
-impl From<twig_value::serde::Error> for Error {
+impl From<value::serde::Error> for Error {
     /// A `LogicException` ([`ErrorKind::Logic`]) with the serialization error's message, which is also its previous
     /// error.
-    fn from(error: twig_value::serde::Error) -> Self {
+    fn from(error: value::serde::Error) -> Self {
         Error::logic(error.to_string()).with_previous(error)
     }
 }
@@ -220,6 +255,15 @@ macro_rules! __context_value {
 #[cfg(all(doctest, feature = "serde"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;
+
+/// Whether these are the unit tests of the published package, which leaves the oracle vectors of `tests/vectors/` out:
+/// the tests that read them have nothing to do there. (Cargo puts `Cargo.toml.orig` into every package.)
+#[cfg(test)]
+pub(crate) fn without_vectors() -> bool {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("Cargo.toml.orig")
+        .exists()
+}
 
 #[cfg(test)]
 mod tests {

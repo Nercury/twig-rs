@@ -1131,7 +1131,7 @@ mod tests {
 
     #[test]
     fn closure_names_of_compiled_templates() {
-        // the forms the oracle prints (tests/vectors/deviations.json)
+        // the forms the oracle prints (PHP 8.5's names of closures)
         let class = "__TwigTemplate_10e02d70964b1815a5011b3d0ffa02aa";
         for name in [
             format!("{class}::{{closure:{class}::doDisplay():44}}"),

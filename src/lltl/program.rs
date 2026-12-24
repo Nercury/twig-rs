@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, OnceLock};
 
-use twig_value::array::PreparedKey;
-use twig_value::{PhpString, Value};
+use crate::value::array::PreparedKey;
+use crate::value::{PhpString, Value};
 
 use super::instr::{ConstId, Instr, UnitId};
 use super::runtime::NodeRuntime;
@@ -292,7 +292,7 @@ impl fmt::Debug for Program {
 }
 
 impl Drop for Program {
-    /// Drops the embedded programs with [stack growth](twig_value::stack): they nest as deep as templates nest
+    /// Drops the embedded programs with [stack growth](crate::value::stack): they nest as deep as templates nest
     /// `embed` tags.
     fn drop(&mut self) {
         if !self.embedded.is_empty() {

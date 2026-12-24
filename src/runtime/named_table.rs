@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use twig_value::PhpString;
+use crate::value::PhpString;
 
 /// How many entries a [`NamedTable`] holds before a lookup indexes their names.
 const INDEX_MIN: usize = 16;

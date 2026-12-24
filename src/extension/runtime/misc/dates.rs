@@ -1,16 +1,16 @@
 //! The date callables of `CoreExtension`: the `date` filter (`formatDate()`), the `date_modify` filter
 //! (`modifyDate()`) and the `date` function (`convertDate()`, which the two filters use).
 //!
-//! Dates are the `twig-date` objects (`DateTime`, `DateTimeImmutable`, `DateTimeZone`, `DateInterval`) of the
+//! Dates are the `crate::date` objects (`DateTime`, `DateTimeImmutable`, `DateTimeZone`, `DateInterval`) of the
 //! environment's [`DateContext`]: its default timezone is PHP's `date_default_timezone_get()`, distinct from the
 //! timezone of the `CoreExtension` ([`CoreSettings::timezone`]), which defaults to it. Methods are called through the
 //! object protocol, so the objects' own argument parsing, messages and immutability rules apply.
 
 use std::sync::{Arc, LazyLock};
 
-use twig_date::{DateContext, DateObject, TimeZoneObject, WarningMode, classes};
-use twig_value::object::{CallArgs, ClassRef, FunctionKind, ObjectRef, Param};
-use twig_value::{Diagnostics, Value, convert, ops};
+use crate::date::{DateContext, DateObject, TimeZoneObject, WarningMode, classes};
+use crate::value::object::{CallArgs, ClassRef, FunctionKind, ObjectRef, Param};
+use crate::value::{Diagnostics, Value, convert, ops};
 
 use super::settings::{CoreSettings, core_settings, new_timezone};
 use super::{bind, call_method_on, return_string};
@@ -132,7 +132,7 @@ pub(super) fn modify_date(
             text.as_bytes(),
             WarningMode::Throw(
                 "DateTime::modify",
-                twig_date::errors::date_malformed_string_exception,
+                crate::date::errors::date_malformed_string_exception,
             ),
             diag,
         )?;
@@ -226,7 +226,7 @@ pub(super) fn convert_date(
     Ok(date)
 }
 
-/// The classes of the objects the date filters create: their methods are the ones of `twig-date`, called directly
+/// The classes of the objects the date filters create: their methods are the ones of `crate::date`, called directly
 /// when the arguments are what the methods' typed parameters receive as they are.
 static DATETIME: LazyLock<ClassRef> = LazyLock::new(classes::datetime);
 static DATETIME_IMMUTABLE: LazyLock<ClassRef> = LazyLock::new(classes::datetime_immutable);

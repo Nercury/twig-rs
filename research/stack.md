@@ -1,5 +1,8 @@
 # Native stack use
 
+(Written when the value model, the date code and PCRE2's wrapper were crates of their own: `twig-value` is `src/value` since
+2026-12-24, `twig-timelib` `src/timelib`, `twig-pcre` `src/pcre`, `twig_unicode` `src/unicode`.)
+
 A Rust stack overflow aborts the whole process, and the sandbox renders untrusted templates: every recursion whose
 depth a template, its data or the host decides must not run out of stack. This note records what each recursion
 costs per level, how twig-rs makes the depth independent of the thread's stack (`twig_value::stack`, see

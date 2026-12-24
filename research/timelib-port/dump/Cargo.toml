@@ -1,0 +1,14 @@
+[package]
+name = "timelib-dump"
+version = "0.0.0"
+description = "The Rust side of the differential test of twig's timelib port (research/timelib-port/README.md)."
+edition = "2024"
+rust-version = "1.88"
+license = "BSD-3-Clause"
+publish = false
+
+# A standalone tool, run by hand; it is not a member of the twig-rs workspace.
+[workspace]
+
+[dependencies]
+twig = { path = "../../..", default-features = false, features = ["_internals"] }

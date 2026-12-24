@@ -3,7 +3,7 @@
 //!
 //! Twig compiles a template into a PHP class; twig-rs compiles it into a [`Program`]: one [`Unit`] of
 //! [instructions](Instr) per method Twig would generate (`doDisplay()`, each `block_NAME()`, each macro closure, a
-//! dynamic `doGetParent()`, each arrow-function closure), a constant pool of [`twig_value`] values, the table of
+//! dynamic `doGetParent()`, each arrow-function closure), a constant pool of [`crate::value`] values, the table of
 //! filters, functions and tests the code calls, and the compile-time facts the runtime needs (blocks, macros, parent,
 //! traits, embedded templates). The [code generator](compile) mirrors every node's `compile()` method, in Twig's compile
 //! order, so that evaluation order, compile-time flags and line attribution come out identical; see `plans/engine.md`.

@@ -11,9 +11,9 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use twig_date::DateContext;
-use twig_value::object::ObjectRef;
-use twig_value::{Diagnostics, PhpResult, Value};
+use crate::date::DateContext;
+use crate::value::object::ObjectRef;
+use crate::value::{Diagnostics, PhpResult, Value};
 
 use super::callable::{
     CallableParameter as P, DeprecatedCallableInfo, FilterNodeClass, FilterOptions,

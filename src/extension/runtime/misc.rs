@@ -34,9 +34,9 @@ mod string_loader;
 mod tests;
 mod twig_classes;
 
-use twig_value::object::{CallArgs, FunctionKind, Param};
-use twig_value::types::zend_zval_value_name;
-use twig_value::{Diagnostics, PhpError, Value};
+use crate::value::object::{CallArgs, FunctionKind, Param};
+use crate::value::types::zend_zval_value_name;
+use crate::value::{Diagnostics, PhpError, Value};
 
 use super::{Call, CallResult, RuntimeTable};
 use crate::error::Error;
@@ -124,7 +124,7 @@ fn bind<const N: usize>(
     Ok(std::array::from_fn(|_| values.next().unwrap_or_default()))
 }
 
-/// An exception of a Twig method that `twig-value` ports (`Twig\Error\RuntimeError` raised by
+/// An exception of a Twig method that `crate::value` ports (`Twig\Error\RuntimeError` raised by
 /// `builtins::format::twig_round`) as the Twig error; any other PHP throwable as it is.
 fn twig_error(error: PhpError) -> Exception {
     if error.class().name() == "Twig\\Error\\RuntimeError" {

@@ -18,7 +18,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use twig_value::Value;
+use crate::value::Value;
 
 use super::codegen::Codegen;
 use super::instr::{BinaryOp, Instr, Label as Position, LocalId, NameMode};
@@ -521,7 +521,7 @@ impl<'t, 'c> Compiler<'t, 'c> {
     pub fn text(&mut self, text: impl AsRef<[u8]>) {
         let text = self
             .codegen
-            .constant(Value::String(twig_value::PhpString::from(text.as_ref())));
+            .constant(Value::String(crate::value::PhpString::from(text.as_ref())));
         self.codegen.emit(Instr::Text(text));
     }
 

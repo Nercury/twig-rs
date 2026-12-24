@@ -4,13 +4,13 @@
 
 use std::fmt;
 
-use twig_value::builtins::string::IconvBackend;
-use twig_value::builtins::string::html::{
+use crate::value::builtins::string::IconvBackend;
+use crate::value::builtins::string::html::{
     self as php_html, ENT_QUOTES, ENT_SUBSTITUTE, HtmlCharset,
 };
-use twig_value::builtins::string::iconv::unsupported;
-use twig_value::builtins::string::url::url_encode_bytes;
-use twig_value::{Diagnostics, PhpError, PhpString};
+use crate::value::builtins::string::iconv::unsupported;
+use crate::value::builtins::string::url::url_encode_bytes;
+use crate::value::{Diagnostics, PhpError, PhpString};
 
 use super::Strategy;
 

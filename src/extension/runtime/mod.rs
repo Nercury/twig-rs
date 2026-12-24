@@ -47,9 +47,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
-use twig_value::object::{CallArgs, FunctionKind, Param};
-use twig_value::param::{DeclaredType, TypeMask, verify_user_return};
-use twig_value::{Array, Diagnostics, PhpError, PhpString, ThrowableClass, Value};
+use crate::value::object::{CallArgs, FunctionKind, Param};
+use crate::value::param::{DeclaredType, TypeMask, verify_user_return};
+use crate::value::{Array, Diagnostics, PhpError, PhpString, ThrowableClass, Value};
 
 use super::ExtensionSet;
 use super::callable::{CallableKind, CallableType, PhpCallable, TwigCallable};
@@ -244,7 +244,7 @@ impl<'a> Call<'a> {
         Ok(self.args.bind(function, params, kind)?)
     }
 
-    /// The diagnostics sink (the running VM): pass it to `twig-value` functions.
+    /// The diagnostics sink (the running VM): pass it to [`twig::value`](crate::value) functions.
     pub fn diagnostics(&mut self) -> &mut dyn Diagnostics {
         &mut *self.state
     }
@@ -283,7 +283,7 @@ impl<'a> Call<'a> {
 
 /// The declared return type `string` of a userland method (`function f(): string`) checked in coercive typing mode,
 /// as for every Twig method: the value, coerced, or the `TypeError`
-/// (`twig_value::param::verify_user_return()`, also used by the PHP test classes of `twig-test-support`).
+/// (`crate::value::param::verify_user_return()`, also used by the PHP test classes of `twig-test-support`).
 ///
 /// Port of `zend_verify_return_type()` (PHPSRC/Zend/zend_execute.c) for a `string` type: `zend_check_type_slow()` →
 /// `zend_verify_scalar_type_hint()` (coercive mode rejects `null` for a userland function) →

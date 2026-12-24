@@ -1,6 +1,21 @@
-# Text files use LF everywhere; byte-exact data opts out below and in per-crate .gitattributes.
+# Text files use LF everywhere; byte-exact data opts out below.
 * text=auto eol=lf
 
-# Upstream test data must stay byte-exact.
+# Upstream test data and oracle vectors must stay byte-exact.
 tests/twig/Fixtures/** -text
 tests/twig/oracle-corpus.json -text
+tests/vectors/date/** -text
+tests/vectors/pcre/** -text
+tests/vectors/timelib/** -text
+tests/vectors/unicode/** -text
+tests/vectors/value/** -text
+# So must the vendored PCRE2 sources.
+vendor/pcre2/** -text
+# Generated files too: regenerating them is compared byte for byte.
+src/timelib/parse_date/scanner.re -text
+src/timelib/parse_date/scanner.rs -text linguist-generated
+src/timelib/parse_iso_intervals/scanner.re -text
+src/timelib/parse_iso_intervals/scanner.rs -text linguist-generated
+src/timelib/abbr_data.rs -text linguist-generated
+src/timelib/tzdb/** -text linguist-generated
+src/unicode/tables.rs -text linguist-generated

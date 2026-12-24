@@ -1,5 +1,9 @@
 # Native code, a pure-Rust build, and parity that could go
 
+(Paths and crate names are those of 2026-12-17. On 2026-12-24 `crates/twig-value`, `-unicode`, `-timelib`, `-date` and
+`-pcre` became the modules `src/value`, `src/unicode`, `src/timelib`, `src/date` and `src/pcre`; PCRE2's sources are in
+`vendor/pcre2`.)
+
 Three questions, asked on 2026-12-17 at commit 989859f: what in twig-rs is C or other native code, what a pure-Rust
 build would need, and which exactness to PHP's and Twig's internals could be given up to make the codebase simpler.
 This note records what was measured. Decisions taken from it move to `plans/`.

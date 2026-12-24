@@ -1,7 +1,7 @@
 /*
- * Differential harness for the twig-timelib port: links PHP 8.5.13's timelib copy (PHPSRC/ext/date/lib) and prints a
+ * Differential harness for twig's timelib port (src/timelib): links PHP 8.5.13's timelib copy (PHPSRC/ext/date/lib) and prints a
  * canonical dump of what timelib computes, one line per input line.  The Rust side prints the same format
- * (crates/twig-timelib/examples/timelib_dump.rs), so outputs can be diffed byte for byte.
+ * (research/timelib-port/dump/src/main.rs), so outputs can be diffed byte for byte.
  *
  * Input lines: fields separated by one space; strings are hex encoded so any byte, NUL included, can be tested.
  * <zone> is a hex encoded DateTimeZone name, parsed like timezone_initialize() (php_date.c) does; <tz> is a plain

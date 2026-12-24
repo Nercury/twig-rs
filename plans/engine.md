@@ -133,7 +133,7 @@ A Rust stack overflow aborts the process, so no recursion whose depth comes from
 run out of stack (`research/stack.md` has the cost of each recursion per level and the measurements behind the
 limits):
 
-- `twig_value::stack::ensure_sufficient_stack(f)` runs `f` in place on a stack segment that has at least 256 KiB left
+- `value::stack::ensure_sufficient_stack(f)` runs `f` in place on a stack segment that has at least 256 KiB left
   (a probe of a local's address against the segment's range cached per thread: a fraction of a nanosecond), else on a
   1 MiB segment of its own, allocated on the heap; `ensure_stack(red_zone, f)` asks for more. Only a segment counts as
   stack with room, because std cannot tell how much of a thread's own stack is left: the first check on a thread's own
@@ -141,12 +141,11 @@ limits):
   `corosensei` crate allocates the segments and switches to them in inline assembly, so no C compiler or assembler
   runs at build time (`stacker`, which it replaced on 2026-12-21, needs one for `psm`); where it has no stack
   switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) every level runs on the thread's stack without a bound. The
-  engine checks with `crate::stack::ensure_sufficient_stack`, whose cache (`KnownStack`) is a thread-local of the
-  engine's crate: reading another crate's thread-local is a call (about 5 ns on Windows), reading the crate's own a
-  few instructions. A cache stays true while the segment's memory exists; every cache that has checked is forgotten
+  engine checks with `crate::stack::ensure_sufficient_stack`, whose cache (`KnownStack`) is a thread-local beside that
+  of `src/value` (they were two crates, and reading another crate's thread-local is a call, about 5 ns on Windows). A cache stays true while the segment's memory exists; every cache that has checked is forgotten
   when a segment is freed (a second segment coming back to a thread that keeps one, a bigger one, the thread's end).
   The code between two checks takes at most about 12 KiB in debug builds (a level of nested `for` tags in the parser);
-  PCRE2's compiler (up to 384 KiB) runs on a 1 MiB segment of `twig-pcre`'s own.
+  PCRE2's compiler (up to 384 KiB) runs on a 1 MiB segment of `src/pcre`'s own.
 - Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
   recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator (`expr()`,
   `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
@@ -157,7 +156,7 @@ limits):
   nested block chains, trait loading, the sandbox's walk of printed values (`SecurityChecker::ensure_array()`,
   `do_ensure()`, `ensure_object()`: arrays and `Traversable`s nested by templates or the host), the SPL iterators of
   `filter` (`DualIterator::call()`), chained loaders, the drop of chained loaders and of previous errors
-  (`twig::Error`), the check of embedded templates for PHP's parse errors; in twig-value the comparisons,
+  (`twig::Error`), the check of embedded templates for PHP's parse errors; in src/value the comparisons,
   `var_dump`/`var_export`/`print_r`, `http_build_query`, serde, `Debug`, the drop of the last handle of an object,
   `IteratorAggregate` chains and nested `__toString()` calls (`std_cast()`). Nested arrays are freed recursively while
   256 KiB of stack are left and in a loop below (`ArrayData`'s drop, which moves every nested table to its worklist,
@@ -254,8 +253,8 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
   the parameters of the method (those of the `__call()` trampoline for a missing or non-public method of a class
   with `__call()`), and `MethodParams::unpack()` checks each name as it is sent, so an unknown name fails at its
   element. Positional arguments, and objects that report no parameters, go through `CallArgs::from_spread()`.
-  Classes report parameters with `Object::method_params()`: in twig-value the objects of `ObjectBuilder`,
-  `ArrayObject`, `ArrayIterator` and enum cases; in twig-date the date classes, from the per-class tables of
+  Classes report parameters with `Object::method_params()`: in src/value the objects of `ObjectBuilder`,
+  `ArrayObject`, `ArrayIterator` and enum cases; in src/date the date classes, from the per-class tables of
   `args::method_params()` that their methods also bind with (P34); here `Markup`, `Twig\Source` and
   `Twig\TemplateWrapper`.
 - `block_chain`: `BlockChain` (Twig 3.31), over `get_parent`, `Template::block_table()` and `yield_block`/`render_block`
@@ -322,7 +321,7 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
   and `static`, visibility, deprecations); a function name is never found, and a static method PHP would run fails
   with a `LogicException` when it is called (`reference/deviations.md`, "String callables").
 - `misc/twig_classes.rs` (P27, generated by `twig_classes.gen.php` from the oracle's reflection): every class,
-  interface, trait and enum of Twig 3.31.1 and the PHP classes they extend that twig-value lacks (`Exception`,
+  interface, trait and enum of Twig 3.31.1 and the PHP classes they extend that src/value lacks (`Exception`,
   `Throwable`, `IteratorIterator`, `OuterIterator`), with their constants, enum cases and methods.
   `misc::constants::builtin_classes()` builds a class table from it (with `RoundingMode`); `find_class()` looks a name
   up in the environment's registry, then in that table, for `constant()`, the `constant` test, `enum()`,
@@ -377,17 +376,14 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
      100,000 distinct missing names; a template with data-dependent includes can drive it), compiled string templates
      (62 MB after 20,000 distinct `render_string` sources; `template_from_string` reaches it from a template), and the
      notice list under the `Collect` and `Error` policies;
-   - `cargo test` of the packaged `twig` crate does not compile: `src/extension/runtime/strings/mb.rs:826` includes a
-     vector file the package leaves out;
    - `constant()` strips a leading backslash twice (`misc/constants.rs` and `runtime/constants.rs`), so a name with
-     two of them (`\\DATE_ATOM`) is found where PHP finds none;
-   - `twig-value`'s package ships two C probes, five PHP generators, two PHP includes and a shell script from `src/`.
+     two of them (`\\DATE_ATOM`) is found where PHP finds none.
 4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21; the stack segments no longer
    need one, see "Native stack"), in this order:
    - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
      where every level runs on the thread's stack today: counters, or an error where a check site can return one
-     (research/pure-rust.md §2.2). `twig-pcre`'s own segment for `pcre2_compile()` can go: it depends on
-     `twig-value` now, whose `ensure_stack()` does the same.
+     (research/pure-rust.md §2.2). `src/pcre`'s own segment for `pcre2_compile()` can go: it depends on
+     `src/value` now, whose `ensure_stack()` does the same.
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

@@ -12,17 +12,17 @@ Reference for porting Twig 3.31.1 to Rust (twig-rs) with byte-identical output a
 The implementation settled several open items and recommendations below; where the body disagrees, this list wins.
 
 - Float digit generation (§2 item 14a), `hash('xxh128')` (14b) and `pow` for `round()` (14c) are verified by
-  `twig-value` oracle vectors. `pow` ports the ARM optimized-routines/musl `pow` (MIT) in the configuration glibc 2.41 uses on FMA CPUs
+  `src/value` oracle vectors. `pow` ports the ARM optimized-routines/musl `pow` (MIT) in the configuration glibc 2.41 uses on FMA CPUs
   (2.05M oracle cases, 0 mismatches).
 - iconv (§7, items 12/P3): the default backend knows UTF-8 only; the one of the `true-twig` feature is a clean-room converter, learned black-box from the
   oracle, for 1,093 of glibc's 1,180 charset names: the UTF/UCS charsets, ASCII, ISO-8859-1, every single-byte
   charset of glibc, the multi-byte CJK charsets and ISO-2022-JP/-JP-2/-KR (the rest raise an explicit error; the list
   is in `reference/deviations.md`). mbstring-based callables support UTF-8 and single-byte
   charsets only.
-- Unicode case mapping (14e) uses tables converted from php-src's `unicode_data.h` (`twig-unicode`), checked per code
+- Unicode case mapping (14e) uses tables converted from php-src's `unicode_data.h` (`src/unicode`), checked per code
   point against the oracle.
 - Dates (item 10, §13.6, 14f, 14g): re2c's Rust backend handles timelib's scanners; timelib is ported to pure Rust with
-  PHP's embedded timezonedb 2026.6 (`twig-timelib`, `research/timelib-port/README.md`). Binding is not needed.
+  PHP's embedded timezonedb 2026.6 (`src/timelib`, `research/timelib-port/README.md`). Binding is not needed.
 - Enum ordering in sorts (14h): stand-in documented in `reference/deviations.md`.
 - Random (§12): seeded `mt_rand`/MT19937 sequences match PHP exactly.
 - PCRE (§8): PHP flags strings converted from ints/floats as valid UTF-8 (matters for `/u` with `(*NOTEMPTY)`);

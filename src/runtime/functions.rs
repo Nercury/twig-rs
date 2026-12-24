@@ -2,9 +2,9 @@
 //! (`CoreExtension`) and `render_sandboxed` (`SandboxBridgeExtension`). `template_from_string`
 //! (`StringLoaderExtension`) is one of the misc callables (`crate::extension::runtime::misc`).
 
-use twig_value::object::{CallArgs, FunctionKind, Param};
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Array, PhpString, Value, convert};
+use crate::value::object::{CallArgs, FunctionKind, Param};
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Array, PhpString, Value, convert};
 
 use super::composition::{is_loader_error, resolve_template, yield_template};
 use super::markup::Markup;
@@ -156,7 +156,7 @@ fn do_include(
     sandboxed: bool,
 ) -> CallResult {
     let variables = if with_context {
-        Value::Array(twig_value::builtins::array::array_merge(&[
+        Value::Array(crate::value::builtins::array::array_merge(&[
             Value::Array(context),
             variables,
         ])?)

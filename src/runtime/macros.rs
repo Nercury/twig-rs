@@ -5,8 +5,8 @@
 use std::fmt;
 use std::sync::{Arc, LazyLock, Weak};
 
-use twig_value::object::{ClassBuilder, ClassRef, Object, ObjectRef};
-use twig_value::{Array, ArrayKey, PhpError, PhpString, Value};
+use crate::value::object::{ClassBuilder, ClassRef, Object, ObjectRef};
+use crate::value::{Array, ArrayKey, PhpError, PhpString, Value};
 
 use super::composition::get_parent;
 use super::environment::Environment;
@@ -867,7 +867,7 @@ fn run_macro(
         None => PhpString::clone(&VARARGS),
     };
     context.insert(ArrayKey::from_string(bucket_name), Value::Array(bucket));
-    let context = twig_value::ops::array_union(&context, &state.globals());
+    let context = crate::value::ops::array_union(&context, &state.globals());
     let program = Arc::clone(template.program());
     let mut frame = Frame::new(
         context,

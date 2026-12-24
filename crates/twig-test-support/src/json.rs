@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
-use twig_value::PhpString;
+use twig::value::PhpString;
 
 /// Decodes standard base64 (RFC 4648 alphabet, `=` padding), as PHP's `base64_encode()` writes it.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, String> {

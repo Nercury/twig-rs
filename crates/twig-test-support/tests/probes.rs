@@ -20,12 +20,12 @@ mod support;
 use std::collections::BTreeMap;
 
 use support::{Op, StubFactory, data_file, php_diag, rust_diag, stub_hook};
+use twig::value::object::{CallArgs, ObjectRef, PropertyCheck};
+use twig::value::{Array, Collect, FetchMode, PhpResult, PhpString, Value, convert, dim};
 use twig_test_support::TypedNode;
 use twig_test_support::compare::{CompareOptions, Comparer};
 use twig_test_support::convert::Session;
 use twig_test_support::encode::Encoder;
-use twig_value::object::{CallArgs, ObjectRef, PropertyCheck};
-use twig_value::{Array, Collect, FetchMode, PhpResult, PhpString, Value, convert, dim};
 
 /// Userland classes whose `class_implements()` order differs (reference/deviations.md).
 const UNORDERED: &[&str] = &[
@@ -98,8 +98,8 @@ fn run_op(
             .map(Value::Bool),
         "dim" => dim::read(&this, &offset.unwrap_or_default(), FetchMode::Read, diag),
         "isset_dim" => dim::isset(&this, &offset.unwrap_or_default(), diag).map(Value::Bool),
-        "iterator_count" => twig_value::object::iterator_count(o, diag).map(Value::Int),
-        "to_array" => twig_value::object::iterator_to_array(o, op.keys.unwrap_or(true), diag)
+        "iterator_count" => twig::value::object::iterator_count(o, diag).map(Value::Int),
+        "to_array" => twig::value::object::iterator_to_array(o, op.keys.unwrap_or(true), diag)
             .map(Value::Array),
         "iterate" => foreach(o, op.limit.unwrap_or(50), diag),
         other => panic!("unknown probe op {other}"),

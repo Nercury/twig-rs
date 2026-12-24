@@ -15,13 +15,13 @@
 use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
-use twig_test_support::json::field_bytes;
-use twig_test_support::{FactoryRequest, ObjectFactory, ObjectNode, RequestKind, TypedNode};
-use twig_value::object::{
+use twig::value::object::{
     CallArgs, ClassBuilder, ClassRef, Object, ObjectRef, PropertyInfo, PropertyStore, Visibility,
     builtin,
 };
-use twig_value::{Array, Diagnostic, Diagnostics, Level, PhpError, PhpResult, PhpString, Value};
+use twig::value::{Array, Diagnostic, Diagnostics, Level, PhpError, PhpResult, PhpString, Value};
+use twig_test_support::json::field_bytes;
+use twig_test_support::{FactoryRequest, ObjectFactory, ObjectNode, RequestKind, TypedNode};
 
 /// `fixture_data.json`.
 #[derive(Deserialize)]
@@ -284,10 +284,10 @@ pub fn contains_opaque_stub(v: &Value) -> bool {
                 if let Some(s) = o.downcast_ref::<Stub>() {
                     return matches!(s.kind, StubKind::Opaque(_));
                 }
-                if let Some(ao) = o.downcast_ref::<twig_value::object::ArrayObject>() {
+                if let Some(ao) = o.downcast_ref::<twig::value::object::ArrayObject>() {
                     return ao.array().values().any(|v| walk(v, seen));
                 }
-                if let Some(ai) = o.downcast_ref::<twig_value::object::ArrayIterator>() {
+                if let Some(ai) = o.downcast_ref::<twig::value::object::ArrayIterator>() {
                     return ai.array().values().any(|v| walk(v, seen));
                 }
                 let mut diag: Vec<Diagnostic> = Vec::new();
@@ -342,7 +342,7 @@ pub fn stub_hook(o: &ObjectRef, id: i64) -> Option<TypedNode> {
                     .collect(),
             );
             let mangled = |name: &str| {
-                twig_test_support::Key::Str(twig_value::object::mangle_property_name(
+                twig_test_support::Key::Str(twig::value::object::mangle_property_name(
                     Visibility::Private,
                     "Twig\\Markup",
                     name.as_bytes(),

@@ -10,8 +10,8 @@
 
 use std::sync::{Arc, LazyLock};
 
-use twig_value::object::CallArgs;
-use twig_value::{Array, PhpError, Value};
+use crate::value::object::CallArgs;
+use crate::value::{Array, PhpError, Value};
 
 use super::attribute::get_attribute_in;
 use super::core::{compare_values, in_filter};
@@ -149,7 +149,7 @@ impl CoreExtension {
     ///
     /// The lookup order is Twig's: array keys and `ArrayAccess` offsets, properties (and `__isset()`/`__get()`),
     /// class constants, then methods (`item()`, `getItem()`, `isItem()`, `hasItem()`, `__call()`); see the
-    /// [guide](crate#exposing-rust-types-to-templates). A missing attribute is `null`, or with `strict_variables`
+    /// [guide](crate::guide::objects). A missing attribute is `null`, or with `strict_variables`
     /// the error a template gets (unless `op.ignore_strict_check`); with `op.defined_test` the result is whether
     /// the attribute exists. With `op.sandboxed` the environment's sandbox checks the methods and properties read.
     ///

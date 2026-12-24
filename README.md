@@ -16,8 +16,8 @@ twig = { git = "https://github.com/Nercury/twig-rs" }
 ```
 
 - Needs Rust 1.88 or newer, and no C compiler.
-- The first debug build takes about a minute and a half (measured on a 24-thread machine).
-- A release hello world is about 6.6 MB, mostly date and Unicode tables.
+- The first build takes about 25 seconds, debug or release (measured on a 24-thread machine).
+- A release hello world is about 6.5 MB, with the time zone, Unicode and HTML tables PHP has.
 - The `serde` feature is on by default; `default-features = false` leaves it out.
 
 ## A first template
@@ -202,11 +202,12 @@ On Windows, a fast global allocator such as `mimalloc` helps; twig-rs does not c
 
 | Path | Contents |
 |---|---|
-| `src/` (crate `twig`) | lexer, parser, node visitors, code generator, VM, runtime, extensions, loaders |
-| `crates/twig-value` | PHP 8.5 value model, operators, conversions and the PHP builtins Twig calls |
-| `crates/twig-unicode` | Unicode 17.0 tables and mbstring-compatible case mapping |
-| `crates/twig-pcre` | (optional, feature `true-twig`) PCRE2 10.44 with PHP's `preg_match()` semantics |
-| `crates/twig-timelib`, `crates/twig-date` | timelib port with timezonedb 2026.6, PHP's `DateTime` family |
+| `src/` | lexer, parser, node visitors, code generator, VM, runtime, extensions, loaders |
+| `src/value` | PHP 8.5 value model, operators, conversions and the PHP builtins Twig calls |
+| `src/unicode` | Unicode 17.0 tables and mbstring-compatible case mapping |
+| `src/timelib`, `src/date` | timelib port with timezonedb 2026.6, PHP's `DateTime` family |
+| `src/pcre`, `vendor/pcre2` | (feature `true-twig`) PCRE2 10.44 with PHP's `preg_match()` semantics |
+| `tools/` | generators of the tables and scanners in `src/` |
 | `crates/twig-test-support` | (development only) Twig's integration fixtures, PHP test classes |
 | `tests/` | the fixture suite, ported PHPUnit tests, oracle-generated and fuzz regression vectors |
 | `benches/` | criterion benchmarks |
@@ -232,14 +233,7 @@ Open work: [`plans/`](plans/roadmap.md).
 ## Licence
 
 twig-rs is BSD-3-Clause ([`LICENSE`](LICENSE)). It contains code ported from Twig (BSD-3-Clause), PHP (PHP License
-3.01), the Zend Engine (Zend Engine License 2.00) and other third-party sources listed in [`NOTICE`](NOTICE), so
-each crate's `license` field combines the licences of what it contains:
-
-| Crate | Licence |
-|---|---|
-| `twig` | `BSD-3-Clause AND PHP-3.01 AND Zend-2.0 AND MIT` |
-| `twig-value` | `BSD-3-Clause AND PHP-3.01 AND Zend-2.0 AND MIT AND ISC AND Zlib AND Apache-1.0 AND dtoa AND Unicode-3.0` |
-| `twig-unicode` | `BSD-3-Clause AND PHP-3.01 AND Unicode-3.0 AND MIT` |
-| `twig-pcre` | `BSD-3-Clause AND BSD-2-Clause AND PHP-3.01` |
-| `twig-timelib` | `MIT` |
-| `twig-date` | `BSD-3-Clause AND PHP-3.01 AND Zend-2.0` |
+3.01), the Zend Engine (Zend Engine License 2.00), timelib (MIT) and other third-party sources listed in
+[`NOTICE`](NOTICE), so the package's `license` field combines the licences of what it contains: `BSD-3-Clause AND
+BSD-2-Clause AND PHP-3.01 AND Zend-2.0 AND MIT AND ISC AND Zlib AND Apache-1.0 AND dtoa AND Unicode-3.0`. All of them
+are permissive; [`NOTICE`](NOTICE) holds the texts.

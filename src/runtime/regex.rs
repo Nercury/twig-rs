@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
+use crate::value::builtins::string::split_regex;
 use regex::bytes::{Regex, RegexBuilder};
-use twig_value::builtins::string::split_regex;
 
 /// What compiles and runs the patterns of `matches`: PHP's `preg_match()` without captures.
 ///
@@ -137,7 +137,7 @@ impl RustRegex {
         if let Some(compiled) = cached {
             return Ok(compiled);
         }
-        let compiled = Arc::new(twig_value::stack::ensure_stack(COMPILE_STACK, || {
+        let compiled = Arc::new(crate::value::stack::ensure_stack(COMPILE_STACK, || {
             compile(regexp)
         })?);
         let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
@@ -238,7 +238,7 @@ fn syntax_error(pattern: &str, unicode: bool, ignore_whitespace: bool) -> Option
     ))
 }
 
-/// PCRE2 10.44 as PHP bundles it, with PHP's `preg_match()` semantics, limits and messages (crate `twig-pcre`): every
+/// PCRE2 10.44 as PHP bundles it, with PHP's `preg_match()` semantics, limits and messages: every
 /// pattern a template for PHP has works unchanged. It is there with the `true-twig` feature, which needs a C
 /// compiler, and an environment uses it when it is told to
 /// ([`EnvironmentOptions::true_twig()`](super::EnvironmentOptions::true_twig)).
@@ -250,8 +250,8 @@ pub struct PcreRegex;
 impl RegexEngine for PcreRegex {
     /// `preg_match($regexp, '')` with an error handler that stops at the first warning.
     fn check(&self, regexp: &[u8]) -> Result<(), String> {
-        let mut first: Option<twig_pcre::Diagnostic> = None;
-        twig_pcre::with_thread_state(|pcre| {
+        let mut first: Option<crate::pcre::Diagnostic> = None;
+        crate::pcre::with_thread_state(|pcre| {
             pcre.preg_match(regexp, b"", &mut |diagnostic| {
                 first.get_or_insert(diagnostic);
             });
@@ -263,8 +263,8 @@ impl RegexEngine for PcreRegex {
     }
 
     fn is_match(&self, regexp: &[u8], subject: &[u8]) -> Result<bool, RegexError> {
-        use twig_pcre::MatchesError;
-        match twig_pcre::matches(regexp, subject) {
+        use crate::pcre::MatchesError;
+        match crate::pcre::matches(regexp, subject) {
             Ok(result) => Ok(result != 0),
             Err(MatchesError::Invalid(diagnostic)) => Err(RegexError::Invalid(
                 String::from_utf8_lossy(&diagnostic.message).into_owned(),

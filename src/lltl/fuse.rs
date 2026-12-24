@@ -32,7 +32,7 @@
 
 use std::collections::HashMap;
 
-use twig_value::{Array, ArrayKey, Value};
+use crate::value::{Array, ArrayKey, Value};
 
 use super::instr::{ConstId, Instr, Label};
 use super::program::LineTable;

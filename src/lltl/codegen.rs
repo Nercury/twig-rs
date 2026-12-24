@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use twig_value::object::{ClassRef, ObjectRef, StdClass};
-use twig_value::{Array, ArrayKey, PhpError, PhpString, ThrowableClass, Value};
+use crate::value::object::{ClassRef, ObjectRef, StdClass};
+use crate::value::{Array, ArrayKey, PhpError, PhpString, ThrowableClass, Value};
 
 use super::builder::{Compiler, Produces};
 use super::fuse::{self, ArrayConstants};

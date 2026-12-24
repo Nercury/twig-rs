@@ -5,7 +5,7 @@ use std::fmt;
 use std::io;
 use std::sync::Arc;
 
-use twig_value::{Array, Diagnostics, PhpString, Value};
+use crate::value::{Array, Diagnostics, PhpString, Value};
 
 use super::program::Program;
 use crate::deprecation::Deprecation;
@@ -141,7 +141,7 @@ impl NodeCall<'_> {
         self.state.env.charset_value()
     }
 
-    /// The diagnostics sink (the running VM): pass it to `twig-value` functions, which report PHP's warnings, notices
+    /// The diagnostics sink (the running VM): pass it to [`twig::value`](crate::value) functions, which report PHP's warnings, notices
     /// and deprecations to the environment's policy.
     pub fn diagnostics(&mut self) -> &mut dyn Diagnostics {
         &mut *self.state

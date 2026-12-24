@@ -1,7 +1,7 @@
 //! The encoding argument of the mbstring functions Twig calls with the environment charset (`mb_strtoupper`,
 //! `mb_strtolower`, `mb_convert_case`, `mb_substr`, `mb_strlen`).
 //!
-//! `twig-unicode` implements mbstring for UTF-8; the single-byte encodings are supported where no character table is
+//! `crate::unicode` implements mbstring for UTF-8; the single-byte encodings are supported where no character table is
 //! needed: `mb_strlen()` and `mb_substr()` count bytes for all of them, and the case conversions work for the encodings
 //! whose bytes are their code points (ISO-8859-1, 8bit, and ASCII and 7bit below 0x80). Other encodings fail with a
 //! twig-rs `Error` (reference/deviations.md). An encoding name is
@@ -14,7 +14,7 @@
 //! `mb_substr()` treat names and bytes: `tests/vectors/callables/strings/mb_encodings.gen.php`); no code or data of
 //! libmbfl, mbstring's LGPL conversion library, is used.
 
-use twig_value::{Diagnostics, PhpError, PhpResult, PhpString};
+use crate::value::{Diagnostics, PhpError, PhpResult, PhpString};
 
 use crate::extension::runtime::CallResult;
 
@@ -677,7 +677,7 @@ pub(crate) fn mb_strlen(
 /// Converts the case of `string` in `charset`: `mb_strtoupper()`, `mb_strtolower()` and `mb_convert_case()` once
 /// the arguments are parsed (`function` and `encoding` name the call in errors).
 ///
-/// Port of `php_unicode_convert_case()` (PHPSRC/ext/mbstring/php_unicode.c) through `twig-unicode`: the characters
+/// Port of `php_unicode_convert_case()` (PHPSRC/ext/mbstring/php_unicode.c) through `crate::unicode`: the characters
 /// are decoded (an invalid byte becomes an error marker, printed `?`), mapped in Unicode, and encoded back (a code
 /// point the charset cannot hold becomes `?`, mbstring's substitution character).
 ///
@@ -687,12 +687,12 @@ pub(crate) fn mb_strlen(
 pub(super) fn convert_case(
     function: &str,
     encoding: &[u8],
-    mode: twig_unicode::CaseMode,
+    mode: crate::unicode::CaseMode,
     string: &[u8],
     charset: Charset,
 ) -> CallResult<PhpString> {
     let identity = match charset {
-        Charset::Utf8 => return Ok(PhpString::from(twig_unicode::convert_case(mode, string))),
+        Charset::Utf8 => return Ok(PhpString::from(crate::unicode::convert_case(mode, string))),
         Charset::SingleByte { identity: 0 } => return Err(unsupported(function, encoding).into()),
         Charset::SingleByte { identity } => identity,
     };
@@ -706,7 +706,7 @@ pub(super) fn convert_case(
             utf8.push(0xFF);
         }
     }
-    let converted = twig_unicode::convert_case(mode, &utf8);
+    let converted = crate::unicode::convert_case(mode, &utf8);
     let converted = String::from_utf8_lossy(&converted);
     Ok(PhpString::from(
         converted
@@ -725,7 +725,7 @@ pub(super) fn convert_case(
 /// Port of `mb_get_strlen()` (PHPSRC/ext/mbstring/mbstring.c).
 pub(crate) fn strlen(string: &[u8], charset: Charset) -> i64 {
     match charset {
-        Charset::Utf8 => twig_unicode::mb_strlen(string) as i64,
+        Charset::Utf8 => crate::unicode::mb_strlen(string) as i64,
         Charset::SingleByte { .. } => string.len() as i64,
     }
 }
@@ -734,7 +734,7 @@ pub(crate) fn strlen(string: &[u8], charset: Charset) -> i64 {
 /// [`substr_range_error`] for the checks PHP makes first).
 ///
 /// Port of `PHP_FUNCTION(mb_substr)` and `mb_get_substr()` (PHPSRC/ext/mbstring/mbstring.c): UTF-8 through
-/// `twig-unicode` (ill-formed sequences become `?`), single-byte encodings by byte offsets.
+/// `crate::unicode` (ill-formed sequences become `?`), single-byte encodings by byte offsets.
 ///
 /// # Errors
 ///
@@ -750,7 +750,7 @@ pub(crate) fn substr(
     }
     match charset {
         Charset::Utf8 => Ok(PhpString::from(
-            twig_unicode::mb_substr(string, start, length)
+            crate::unicode::mb_substr(string, start, length)
                 .map_err(|error| PhpError::value_error(error.message().to_owned()))?,
         )),
         Charset::SingleByte { .. } => {
@@ -804,7 +804,7 @@ pub(crate) fn substr_range_error(start: i64, length: Option<i64>) -> Option<PhpE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use twig_unicode::CaseMode;
+    use crate::unicode::CaseMode;
 
     fn canonical(name: &[u8]) -> Option<&'static str> {
         name_to_encoding(name).map(|encoding| encoding.name)
@@ -823,8 +823,15 @@ mod tests {
     /// listed name, MIME name and alias designates in three spellings, and which names `mb_strlen()` accepts.
     #[test]
     fn table_and_lookup_match_the_oracle() {
-        let text = include_str!("../../../../tests/vectors/callables/strings/mb_encodings.json");
-        let vectors: serde_json::Value = serde_json::from_str(text).expect("JSON");
+        if crate::without_vectors() {
+            return;
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/vectors/callables/strings/mb_encodings.json"
+        );
+        let text = std::fs::read_to_string(path).expect("mb_encodings.json");
+        let vectors: serde_json::Value = serde_json::from_str(&text).expect("JSON");
         let rows = vectors["encodings"].as_array().expect("encodings");
         assert_eq!(rows.len(), ENCODINGS.len(), "the number of encodings");
         for (row, encoding) in rows.iter().zip(ENCODINGS) {
@@ -881,7 +888,7 @@ mod tests {
 
     #[test]
     fn reports_unknown_and_unsupported_encodings() {
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
         assert_eq!(
             get_encoding("mb_strlen", 2, b"UTF-8", &mut diag).ok(),
             Some(Charset::Utf8)

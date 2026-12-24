@@ -1,17 +1,17 @@
 //! Objects this crate does not own: the caller creates them.
 //!
-//! `Twig\Markup` and `Twig\TemplateWrapper` belong to the twig engine, `DateTime`,
-//! `DateTimeImmutable`, `DateTimeZone` and `DateInterval` to the date layer; both are written
-//! concurrently with this crate, so the converter asks an [`ObjectFactory`] for them. DATA code that
+//! `Twig\Markup` and `Twig\TemplateWrapper` belong to an environment, `DateTime`,
+//! `DateTimeImmutable`, `DateTimeZone` and `DateInterval` to its date context, which only the caller
+//! has: the converter asks an [`ObjectFactory`] for them. DATA code that
 //! used `$twig` produced such objects too (`$twig->load('foo.twig')` is a
 //! [`RequestKind::TemplateWrapper`]); its other effects (`setDateFormat()`, `setTimezone()`,
 //! `setNumberFormat()`, `date_default_timezone_set()`) are in the case's
 //! [`PhpState`](crate::PhpState).
 //!
-//! Resources (`opendir()` in `tests/in.test`) are not modelled by `twig-value`; they are offered to
+//! Resources (`opendir()` in `tests/in.test`) are not modelled by `twig::value`; they are offered to
 //! the factory as well ([`RequestKind::Resource`]) so that a harness can pick a stand-in.
 
-use twig_value::{PhpResult, PhpString, Value};
+use twig::value::{PhpResult, PhpString, Value};
 
 use crate::typed::{DateIntervalSpec, ObjectNode, TypedNode};
 

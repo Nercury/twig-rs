@@ -3,7 +3,7 @@
 //! the class lookups of PHP callables.
 //!
 //! Constants and classes come from the environment's registry ([`Constants`](crate::runtime::Constants): the
-//! `twig-value` built-in classes, the date classes and `DATE_*` constants, and what the host registers), then from
+//! `crate::value` built-in classes, the date classes and `DATE_*` constants, and what the host registers), then from
 //! the PHP constants twig-rs ships ([`php_constants`](super::php_constants): Core, standard, pcre, json, mbstring,
 //! iconv and random, as the target PHP defines them) and the built-in classes the registry does not hold
 //! ([`builtin_classes`]: PHP 8.4's `RoundingMode` enum and every class, interface, trait and enum of Twig, generated
@@ -12,14 +12,14 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use twig_value::builtins::format::rounding_mode_class;
-use twig_value::object::builtin::ClassTable;
-use twig_value::object::{
+use crate::value::builtins::format::rounding_mode_class;
+use crate::value::object::builtin::ClassTable;
+use crate::value::object::{
     ClassBuilder, ClassRef, ConstantInfo, EnumBacking, FunctionKind, Param, Visibility,
 };
-use twig_value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::types::zend_zval_value_name;
-use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
+use crate::value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::types::zend_zval_value_name;
+use crate::value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
 
 use super::bind;
 use super::php_constants::{self, CONSTANTS, PhpConstant};
@@ -70,7 +70,7 @@ fn method_modifiers(token: &str) -> (&str, bool, bool, Visibility) {
 }
 
 /// Builds one class of the generated table; its parent and interfaces are looked up in `table` (the classes built so
-/// far) and in `twig-value`'s built-in classes. The parent and interfaces neither has (PHPUnit's) are left out.
+/// far) and in `crate::value`'s built-in classes. The parent and interfaces neither has (PHPUnit's) are left out.
 fn build_class(spec: &TwigClass, table: &ClassTable, builtins: &ClassTable) -> ClassRef {
     let resolve = |name: &str| table.get(name).or_else(|| builtins.get(name)).cloned();
     let mut builder = match spec.kind {
@@ -109,7 +109,7 @@ fn build_class(spec: &TwigClass, table: &ClassTable, builtins: &ClassTable) -> C
 }
 
 /// The classes the environment's registry does not hold: PHP 8.4's `enum RoundingMode`, and every class, interface,
-/// trait and enum of Twig 3.31.1 with the PHP classes they extend or implement that `twig-value` lacks (`Exception`,
+/// trait and enum of Twig 3.31.1 with the PHP classes they extend or implement that `crate::value` lacks (`Exception`,
 /// `Throwable`, `IteratorIterator`, `OuterIterator`), as the oracle's reflection reports them
 /// ([`twig_classes`](super::twig_classes)): constants with their values and visibility, enum cases, methods with
 /// their visibility and staticness, inherited members included. In PHP every Twig class is autoloadable, so a
@@ -148,7 +148,7 @@ static ABSTRACT_METHODS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 });
 
 /// Whether the method `method` declared by the class `declaring` is abstract (`ZEND_ACC_ABSTRACT`): every method of an
-/// interface, and the abstract methods of Twig's abstract classes. `twig-value`'s classes have no other abstract
+/// interface, and the abstract methods of Twig's abstract classes. `crate::value`'s classes have no other abstract
 /// methods.
 pub(crate) fn is_abstract_method(env: &Environment, declaring: &str, method: &str) -> bool {
     find_class(env, declaring.as_bytes()).is_some_and(|class| class.is_interface())
@@ -192,7 +192,7 @@ static TRAITS: LazyLock<HashSet<String>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Whether the class named `name` is a trait (`ZEND_ACC_TRAIT`): only Twig's own traits are (`twig-value` has none).
+/// Whether the class named `name` is a trait (`ZEND_ACC_TRAIT`): only Twig's own traits are (`crate::value` has none).
 pub(crate) fn is_trait(name: &str) -> bool {
     TRAITS.contains(&name.to_ascii_lowercase())
 }
@@ -335,7 +335,7 @@ fn class_constant(
         // zend_deprecated_class_constant() names the declaring class
         if !silent
             && let Some(suffix) =
-                twig_date::classes::class_constant_deprecation(&info.declaring_class, &name)
+                crate::date::classes::class_constant_deprecation(&info.declaring_class, &name)
         {
             diag.deprecated(format!(
                 "Constant {}::{name} is deprecated {suffix}",
@@ -360,7 +360,7 @@ fn class_constant(
 pub(crate) fn defined(env: &Environment, scope: Scope, name: &[u8]) -> bool {
     let name = name.strip_prefix(b"\\").unwrap_or(name);
     if let Some((class, constant)) = split_class_constant(name) {
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
         return matches!(
             class_constant(env, scope, class, constant, true, &mut diag),
             Ok(Some(_))

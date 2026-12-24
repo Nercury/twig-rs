@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full differential test of crates/twig-timelib against PHP 8.5.13's timelib (C, built like PHP builds it):
+# Full differential test of src/timelib against PHP 8.5.13's timelib (C, built like PHP builds it):
 # generates every corpus with fixed seeds, runs the C harness (Docker image twig-timelib-tools) and the Rust
 # dump tool (release build with overflow checks, so an arithmetic overflow aborts instead of wrapping silently),
 # and compares the outputs line by line. Optionally measures gcov line coverage of the C sources.
@@ -55,8 +55,8 @@ bash "$ROOT/research/timelib-port/harness/run.sh" "$PHPSRC/ext/date/lib" "$WORK/
 # Target directory (relative to the repository root) for the overflow-checked build.
 TD="${TIMELIB_DIFF_TARGET_DIR:-target/timelib-differential}"
 (cd "$ROOT" && RUSTFLAGS="-C overflow-checks=on" CARGO_TARGET_DIR="$TD" \
-    cargo +stable build --release -q -p twig-timelib --example timelib_dump)
-"$ROOT/$TD/release/examples/timelib_dump" < "$WORK/in.txt" > "$WORK/rust.txt"
+    cargo +stable build --release -q --manifest-path research/timelib-port/dump/Cargo.toml)
+"$ROOT/$TD/release/timelib-dump" < "$WORK/in.txt" > "$WORK/rust.txt"
 python -I "$TOOLS/compare_outputs.py" "$WORK/in.txt" "$WORK/c.txt" "$WORK/rust.txt"
 
 if [ "${3:-}" = "--coverage" ]; then

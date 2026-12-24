@@ -1,6 +1,6 @@
 # timelib port: research, decision and status
 
-Investigation behind `crates/twig-timelib`, the Rust port of timelib 2022.17 as PHP 8.5.13 uses it
+Investigation behind `src/timelib` (the crate `twig-timelib` until 2026-12-24), the Rust port of timelib 2022.17 as PHP 8.5.13 uses it
 (`PHPSRC/ext/date/lib`; PHP-side usage in `reference/php/stdlib.md` §13). `PHPSRC`/`TWIG` are defined in
 `reference/target.md`.
 
@@ -74,14 +74,14 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
 
 - timelib: MIT (`PHPSRC/ext/date/lib/LICENSE.rst`: Copyright (c) 2015-2021 Derick Rethans, Copyright (c)
   2017-2019,2021 MongoDB, Inc.; file headers extend the years to 2026). A port is a derivative work: the crate is
-  licensed MIT (`crates/twig-timelib/Cargo.toml`) and carries timelib's notice in
-  `crates/twig-timelib/LICENSE-timelib`. The workspace `NOTICE` must list it before publishing (roadmap "Workspace
+  licensed MIT and carries timelib's notice in
+  `LICENSE-timelib`. The workspace `NOTICE` must list it before publishing (roadmap "Workspace
   layout").
 - Zone data: IANA tz database (public domain), packaged by timelib into `timezonedb.h`.
 - re2c/re2rust: the generator is public domain; generated code carries no licence of its own. The generated
   `scanner.rs` files are derived from `parse_date.re`/`parse_iso_intervals.re` (MIT, as above).
 - No PHP-licensed code is ported into the crate: `php_date.c` (PHP License 3.01) is only read to know how timelib is
-  called. The test-only emulation of the PHP layer in `crates/twig-timelib/tests/common/mod.rs` and the C harness
+  called. The test-only emulation of the PHP layer in `tests/timelib/common/mod.rs` and the C harness
   re-implement the few calling sequences needed for testing.
 
 ## 3. Experiment: can re2c's Rust backend generate the scanner?
@@ -92,8 +92,8 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
   `4.1-1`; `re2rust` is the same program's Rust mode), gcc 14.2.0. Image name `twig-timelib-tools`.
 - Input: `PHPSRC/ext/date/lib/parse_date.re` in a copy whose C actions are translated to Rust:
   - the sub-pattern definitions block (`/*!re2c ... */` inside `scan()`, 96 named patterns) is copied **byte for
-    byte** by `crates/twig-timelib/tools/gen_scanner_re.py`;
-  - the rules block is `crates/twig-timelib/tools/scanner_rules.re.rs`: the 50 rule patterns are verbatim and in
+    byte** by `tools/timelib/gen_scanner_re.py`;
+  - the rules block is `tools/timelib/scanner_rules.re.rs`: the 50 rule patterns are verbatim and in
     upstream order (checked mechanically: 50/50 identical; the commented-out `gnunocolontz` rule stays commented
     out), each C action translated line by line into Rust calling the ported helpers (`timelib_get_nr()` →
     `get_nr()`, `TIMELIB_HAVE_TIME()` → `have_time!`, ...);
@@ -103,13 +103,13 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
     `/*!max:re2c*/` emitting `YYMAXFILL`. The input is padded with `YYMAXFILL` NUL bytes exactly like
     `timelib_strtotime()` pads it, so the fill/EOI behaviour near the end of the input is the C behaviour.
 - Generation: `re2rust -b --no-generation-date -W -o scanner.tmp scanner.re` (`-b` = bit vectors, as the committed C
-  scanners were generated); script `crates/twig-timelib/tools/regen_scanner.sh <PHPSRC>/ext/date/lib`.
+  scanners were generated); script `tools/timelib/regen_scanner.sh <PHPSRC>/ext/date/lib`.
 - re2rust writes the automaton as code, one `loop`/`match` with an arm for each state (Rust has no `goto`): 53,694
-  lines in one function for `parse_date.re`. `tools/scanner_tables.py` (since 2026-12-24) evaluates each arm for every
+  lines in one function for `parse_date.re`. `tools/timelib/scanner_tables.py` (since 2026-12-24) evaluates each arm for every
   byte and writes the transitions as tables with a loop of 20 lines, keeping the actions as they are; it reads its tables
   back and compares them with the arms for every state and byte, and stops at any code it does not know.
-- The same procedure was then applied to `parse_iso_intervals.re` (`tools/gen_iso_scanner_re.py`,
-  `tools/iso_scanner_rules.re.rs`).
+- The same procedure was then applied to `parse_iso_intervals.re` (`tools/timelib/gen_iso_scanner_re.py`,
+  `tools/timelib/iso_scanner_rules.re.rs`).
 
 ### 3.2 Results
 
@@ -117,8 +117,8 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
 |---|---|
 | re2rust accepts the verbatim definitions and rules | yes, for both files, no warnings with `-W` |
 | `YYMAXFILL` | 36 (`parse_date`) and 20 (`parse_iso_intervals`), identical to the committed re2c 1.0.3 C scanners and to re2c 4.1's C output |
-| Generated code | `src/parse_date/scanner.rs`: 2,560 lines, 1,291 states and 50 actions, 68 KB of tables; `src/parse_iso_intervals/scanner.rs`: 260 lines, 74 states and 7 actions, 3 KB. Safe Rust, `unreachable!` only in the default arm of the actions |
-| Reproducible | re-running `tools/regen_scanner.sh` reproduces both committed `scanner.re`/`scanner.rs` byte for byte |
+| Generated code | `src/timelib/parse_date/scanner.rs`: 2,560 lines, 1,291 states and 50 actions, 68 KB of tables; `src/timelib/parse_iso_intervals/scanner.rs`: 260 lines, 74 states and 7 actions, 3 KB. Safe Rust, `unreachable!` only in the default arm of the actions |
+| Reproducible | re-running `tools/timelib/regen_scanner.sh` reproduces both committed `scanner.re`/`scanner.rs` byte for byte |
 | Compiles | yes, stable Rust 1.100, edition 2024, no `unsafe`, clippy clean (the generated functions carry `allow`s; `#[rustfmt::skip]` keeps them byte-identical to the generator output) |
 | Build cost (this machine, crate only, clean) | debug 3.9 s, optimised 2.7 s. With the state machine as code: debug 68 s, 6 s after its cursor operations became wrapping ones ([pure-rust.md](../pure-rust.md) §4); optimised 40 s, nearly all of it LLVM on the one function |
 | Speed of `strtotime()` | equal within the noise on eight inputs (20 ns for `@1700000000`, 650 ns for an ISO 8601 date) |
@@ -138,7 +138,7 @@ code is limited to the ~875 lines of translated actions plus the helpers in `par
    actions are verified against the C original by differential testing on 2.3 million inputs with 98% line coverage
    of `parse_date.re` (the rest is unreachable, §4.3).
 2. No C toolchain at build time (the PCRE2 crate already needs one; dates would have added a second C library and a
-   Windows/MSVC build of re2c-generated C), no `unsafe` (workspace rule: only `twig-pcre` may use it).
+   Windows/MSVC build of re2c-generated C), no `unsafe` (project rule: only `src/pcre` may use it).
 3. `Send + Sync` zone data shared through `Arc`, no global C state (timelib's C API hands out heap structs the caller
    must free; PHP caches zones per request).
 4. Upgrading: `.re` changes are picked up by regenerating; only changed actions need hand translation, and the
@@ -153,12 +153,12 @@ API; the C harness in `harness/` shows the build works (gcc 14, `-O2 -fwrapv`).
 
 ## 4. Verification
 
-### 4.1 Oracle vectors (PHP 8.5.13 in Docker, committed, run by `cargo test -p twig-timelib`)
+### 4.1 Oracle vectors (PHP 8.5.13 in Docker, committed, run by `cargo test --test timelib`)
 
-`crates/twig-timelib/tests/vectors/*.json`, generated by the `*.gen.php` scripts next to them
-(`tests/vectors/regen.sh`, image `twig-oracle:3.31.1`); the PHP layer each vector passes through
+`tests/vectors/timelib/*.json`, generated by the `*.gen.php` scripts next to them
+(`tests/vectors/timelib/regen.sh`, image `twig-oracle:3.31.1`); the PHP layer each vector passes through
 (`php_date_initialize()`, `php_date_modify()`, `timezone_initialize()`, `date_interval_initialize()`, the setters,
-the `format()` letters used) is emulated in `tests/common/mod.rs`. All 83,478 cases pass.
+the `format()` letters used) is emulated in `tests/timelib/common/mod.rs`. All 83,478 cases pass.
 
 | File | Cases | What |
 |---|---:|---|
@@ -174,7 +174,7 @@ the `format()` letters used) is emulated in `tests/common/mod.rs`. All 83,478 ca
 `harness/harness.c` links PHP 8.5.13's own timelib sources (`PHPSRC/ext/date/lib/*.c`, built like PHP builds them:
 `-O2 -fwrapv -DHAVE_STRTOLL`) and prints a canonical dump (every `timelib_time`/`timelib_rel_time`/`timelib_tzinfo`
 field, every error/warning with code, position and character) per input line;
-`crates/twig-timelib/examples/timelib_dump.rs` prints the same format from the port. `tools/gen_corpus.py` generates
+`research/timelib-port/dump/src/main.rs` prints the same format from the port. `tools/gen_corpus.py` generates
 the inputs, `run-differential.sh` runs everything (fixed seeds) and compares; the Rust side is built in release mode
 **with overflow checks**, so an unintended arithmetic overflow would abort the run.
 
@@ -231,7 +231,7 @@ byte-identical to the committed scanner's.
 
 ## 5. Status
 
-### 5.1 Ported and verified (crate `twig-timelib`)
+### 5.1 Ported and verified (`src/timelib`)
 
 | Module | timelib source | Verified by |
 |---|---|---|
@@ -270,7 +270,7 @@ The PHP layer in `php_date.c` (PHP License) is ported elsewhere: `DateTime::form
 (`reference/php/stdlib.md` §13.3), `DateInterval::format()` (§13.4), property tables/`var_dump` (§13.5), the
 `DateTime`/`DateTimeZone`/`DateInterval` objects with their exception and warning texts, `getTransitions()` (note
 its `size_t` year loop), `getLocation()`, `php_date_initialize()`/`php_date_modify()` (case-insensitive `"now"`
-shortcut, `@ts` resets the zone to UTC). `crates/twig-timelib/tests/common/mod.rs` shows the calling sequences
+shortcut, `@ts` resets the zone to UTC). `tests/timelib/common/mod.rs` shows the calling sequences
 those wrappers must use.
 
 ## 6. Files and how to re-run
@@ -283,7 +283,7 @@ those wrappers must use.
 | `harness/coverage.sh` | gcov build and run of the C side |
 | `tools/gen_corpus.py` | corpus generator (22 modes, fixed seeds) |
 | `tools/compare_outputs.py`, `tools/gcov_summary.py` | comparison and coverage summaries |
-| `crates/twig-timelib/tools/regen_scanner.sh` | regenerates both scanners (`gen_scanner_re.py` + `scanner_rules.re.rs`, `gen_iso_scanner_re.py` + `iso_scanner_rules.re.rs`, `scanner_tables.py`) |
-| `crates/twig-timelib/tools/gen_tzdb.py`, `gen_abbr.py` | zone database and abbreviation table conversion |
-| `crates/twig-timelib/tests/vectors/regen.sh` | regenerates the oracle vectors (`*.gen.php`) |
-| `crates/twig-timelib/examples/timelib_dump.rs` | Rust side of the differential test |
+| `tools/timelib/regen_scanner.sh` | regenerates both scanners (`gen_scanner_re.py` + `scanner_rules.re.rs`, `gen_iso_scanner_re.py` + `iso_scanner_rules.re.rs`, `scanner_tables.py`) |
+| `tools/timelib/gen_tzdb.py`, `gen_abbr.py` | zone database and abbreviation table conversion |
+| `tests/vectors/timelib/regen.sh` | regenerates the oracle vectors (`*.gen.php`) |
+| `research/timelib-port/dump/src/main.rs` | Rust side of the differential test |

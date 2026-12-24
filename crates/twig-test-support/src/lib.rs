@@ -1,5 +1,5 @@
 //! Support for the twig-rs fixture harness: Twig 3.31.1's integration fixtures, as the PHP oracle
-//! ran them, turned into `twig-value` values.
+//! ran them, turned into `twig::value` values.
 //!
 //! The upstream fixtures (`tests/twig/Fixtures`) build their template context with PHP code
 //! (`--DATA--`) and their Environment options with `--CONFIG--`. This crate does not evaluate PHP:
@@ -8,10 +8,9 @@
 //! crate's `tests/vectors/fixture_data.json` — and rebuilds the values exactly, including objects of
 //! the PHP classes the DATA code creates.
 //!
-//! It deliberately does not depend on the `twig` crate: objects owned by the engine
-//! (`Twig\Markup`, `Twig\TemplateWrapper`) and by the date layer (`DateTime`,
-//! `DateTimeImmutable`, `DateTimeZone`, `DateInterval`) come from a caller-supplied
-//! [`ObjectFactory`].
+//! Of twig it uses the value model only: objects that belong to an environment (`Twig\Markup`,
+//! `Twig\TemplateWrapper`) or to its date context (`DateTime`, `DateTimeImmutable`, `DateTimeZone`,
+//! `DateInterval`) come from an [`ObjectFactory`] of the caller, who has the environment.
 //!
 //! # Usage
 //!
@@ -36,12 +35,12 @@
 //! |---|---|
 //! | [`corpus`] | serde model of the corpus file, the supplement merge, [`Corpus`] / [`Case`] |
 //! | [`typed`] | typed trees ([`TypedNode`]): the JSON node format of both producers |
-//! | [`convert`](mod@convert) | typed tree → [`Value`](twig_value::Value) ([`convert()`], [`Unsupported`], [`Session`](convert::Session)) |
-//! | [`factory`] | [`ObjectFactory`] for classes owned by other crates |
+//! | [`convert`](mod@convert) | typed tree → [`Value`](twig::value::Value) ([`convert()`], [`Unsupported`], [`Session`](convert::Session)) |
+//! | [`factory`] | [`ObjectFactory`] for objects that belong to an environment |
 //! | [`config`] | CONFIG → [`EnvironmentOptions`] (port of Twig's option handling) |
 //! | [`case`] | [`PreparedCase`]: context, options, PHP state, expectations, deprecations |
 //! | [`classes`] | Rust ports of the PHP classes in DATA, [`fixture_class_table`](classes::fixture_class_table) |
-//! | [`encode`] | [`Value`](twig_value::Value) → typed tree (port of the encoder, for round-trip checks) |
+//! | [`encode`] | [`Value`](twig::value::Value) → typed tree (port of the encoder, for round-trip checks) |
 //! | [`compare`] | structural tree comparison with object identities matched up to renaming |
 //!
 //! # Exactness

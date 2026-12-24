@@ -1,9 +1,9 @@
 //! `upper`, `lower`, `title` and `capitalize`: Twig's mbstring wrappers (TWIG/src/Extension/CoreExtension.php).
 
-use twig_unicode::CaseMode;
-use twig_value::object::Param;
-use twig_value::param::{self, Arg};
-use twig_value::{Diagnostics, PhpString, Value};
+use crate::unicode::CaseMode;
+use crate::value::object::Param;
+use crate::value::param::{self, Arg};
+use crate::value::{Diagnostics, PhpString, Value};
 
 use super::mb;
 use super::{Call, CallResult, bind_user, or_empty};

@@ -5,7 +5,7 @@ use std::any::Any;
 use std::cell::Cell;
 use std::sync::Arc;
 
-use twig_value::{Array, Diagnostic, Diagnostics, PhpError, ThrowableClass, Value};
+use crate::value::{Array, Diagnostic, Diagnostics, PhpError, ThrowableClass, Value};
 
 use super::exception::{Exception, Trace, TraceFrame};
 use super::frame::FrameVecs;
@@ -21,7 +21,7 @@ pub(crate) struct ActiveFrame {
 }
 
 /// The state of a render shared by every frame: owned (`'static`), so that template closures called back from
-/// `twig-value` code (sort comparators, host object methods) can reach it through [`Diagnostics::host`].
+/// `twig::value` code (sort comparators, host object methods) can reach it through [`Diagnostics::host`].
 ///
 /// It is also the diagnostics sink of every PHP-level operation the VM performs: warnings, notices and deprecations go
 /// to the environment's policy.
@@ -204,7 +204,7 @@ impl VmState {
 
     /// Runs `f`, a step of a walk up the parents of a template (Twig's `hasBlock()`, `getBlockNames()` and
     /// `yieldBlock()` recurse into the parent without a new frame), one level deeper and with
-    /// [stack growth](twig_value::stack). A walk is bounded by `max_depth`, like the frames, but on its own: PHP
+    /// [stack growth](crate::value::stack). A walk is bounded by `max_depth`, like the frames, but on its own: PHP
     /// recurses until it runs out of memory on a cycle of parents, while a chain that can render (as many templates
     /// as frames) is always walked.
     pub(crate) fn up_to_parent<T>(

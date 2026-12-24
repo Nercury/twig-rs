@@ -1,6 +1,6 @@
 //! Twig: `Twig\TokenParser\ApplyTokenParser` (TWIG/src/TokenParser/ApplyTokenParser.php).
 
-use twig_value::PhpError;
+use crate::value::PhpError;
 
 use super::{TokenParser, expect_block_end, subparse_until};
 use crate::ast::{Expr, Node, Nodes, TempNameInput};

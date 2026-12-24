@@ -1506,39 +1506,12 @@ checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
 name = "twig"
 version = "0.2.0"
 dependencies = [
- "foldhash",
- "memchr",
- "regex",
- "regex-syntax",
- "twig-date",
- "twig-unicode",
- "twig-value",
-]
-
-[[package]]
-name = "twig-date"
-version = "0.2.0"
-dependencies = [
- "twig-timelib",
- "twig-value",
-]
-
-[[package]]
-name = "twig-timelib"
-version = "0.2.0"
-
-[[package]]
-name = "twig-unicode"
-version = "0.2.0"
-
-[[package]]
-name = "twig-value"
-version = "0.2.0"
-dependencies = [
  "corosensei",
  "foldhash",
  "indexmap",
  "memchr",
+ "regex",
+ "regex-syntax",
  "serde",
  "triomphe",
  "xxhash-rust",

@@ -4,10 +4,10 @@
 //! `settings.json`, written by `tests/vectors/callables/misc/misc.gen.py`), on a [`CoreSettings`] of its own (the
 //! fixture harness configures the environment's settings through `Environment::core_settings()`).
 
+use crate::date::{DateContext, DateObject, IntervalObject, TimeZoneObject, classes};
+use crate::value::object::CallArgs;
+use crate::value::{Diagnostic, PhpString, Value, convert};
 use serde_json::Value as Json;
-use twig_date::{DateContext, DateObject, IntervalObject, TimeZoneObject, classes};
-use twig_value::object::CallArgs;
-use twig_value::{Diagnostic, PhpString, Value, convert};
 
 use super::call_method_on;
 use super::dates::{convert_date, format_date, modify_date};
@@ -134,6 +134,9 @@ fn run(case: &Json) -> (Result<String, (String, String)>, Vec<Diagnostic>) {
 
 #[test]
 fn settings_match_the_oracle() {
+    if crate::without_vectors() {
+        return;
+    }
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/callables/misc/");
     let read = |file: &str| -> Json {
         let text = std::fs::read_to_string(format!("{root}{file}")).expect("vector file");
@@ -206,7 +209,7 @@ fn settings_are_shared_by_clones() {
     let first = settings.timezone(&ctx).unwrap();
     assert!(ctx.default_timezone_set(b"Asia/Tokyo", &mut diag).unwrap());
     let again = settings.timezone(&ctx).unwrap();
-    assert!(twig_value::ObjectRef::ptr_eq(&first, &again));
+    assert!(crate::value::ObjectRef::ptr_eq(&first, &again));
     let name = again
         .call_method("getName", CallArgs::new(), &mut diag)
         .unwrap();

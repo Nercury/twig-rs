@@ -1,10 +1,10 @@
 //! The helpers of `Twig\Extension\CoreExtension` that compiled templates call directly (operators, loops, tests)
 //! (TWIG/src/Extension/CoreExtension.php).
 
-use twig_value::object::ObjectRef;
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::types::get_debug_type;
-use twig_value::{
+use crate::value::object::ObjectRef;
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::types::get_debug_type;
+use crate::value::{
     Array, ArrayKey, Diagnostics, Number, PhpError, PhpString, Value, compare, convert, numeric,
 };
 
@@ -37,7 +37,7 @@ pub fn to_array(
 ) -> Result<Value, Exception> {
     match value {
         Value::Object(object) if object.instance_of("Traversable") => Ok(Value::Array(
-            twig_value::object::iterator_to_array(&object, preserve_keys, diag)?,
+            crate::value::object::iterator_to_array(&object, preserve_keys, diag)?,
         )),
         Value::Array(array) => Ok(Value::Array(if preserve_keys {
             array
@@ -179,7 +179,7 @@ pub fn in_filter(
             Value::Array(array) => Ok(array.values().any(|item| item.identical(&value))),
             Value::Object(object) => {
                 let mut found = false;
-                twig_value::object::traverse(object, false, diag, |_, item, _| {
+                crate::value::object::traverse(object, false, diag, |_, item, _| {
                     if item.identical(&value) {
                         found = true;
                         return Ok(false);
@@ -203,7 +203,7 @@ pub fn in_filter(
         Value::Object(object) => {
             let mut found = false;
             let mut failure: Option<Exception> = None;
-            twig_value::object::traverse(
+            crate::value::object::traverse(
                 object,
                 false,
                 diag,
@@ -291,7 +291,7 @@ pub fn check_arrow(
 ) -> Result<(), Exception> {
     if let Value::Object(object) = arrow
         && object
-            .downcast_ref::<twig_value::object::Closure>()
+            .downcast_ref::<crate::value::object::Closure>()
             .is_some()
     {
         return Ok(());
@@ -407,7 +407,7 @@ pub fn destructure_sequence(
     }
     let mut i = 0;
     let mut done = false;
-    twig_value::object::traverse(sequence, false, state, |_, value, _| {
+    crate::value::object::traverse(sequence, false, state, |_, value, _| {
         if let Some(Some(name)) = names.get(i) {
             context.insert(ArrayKey::from_string(name.clone()), value);
         }
@@ -452,7 +452,7 @@ pub fn php_constant(
                 other => {
                     return Err(PhpError::type_error(format!(
                         "get_class(): Argument #1 ($object) must be of type object, {} given",
-                        twig_value::types::zend_zval_value_name(other)
+                        crate::value::types::zend_zval_value_name(other)
                     ))
                     .into());
                 }
@@ -462,9 +462,9 @@ pub fn php_constant(
             PhpString::concat(&[class.as_bytes(), b"::", name.as_bytes()])
         }
         // `constant($name)`: the internal function's `string $name` parameter
-        None => twig_value::param::parse_str(
+        None => crate::value::param::parse_str(
             name,
-            &twig_value::param::Arg::new("constant", 1, "name"),
+            &crate::value::param::Arg::new("constant", 1, "name"),
             state,
         )?,
     };
@@ -536,7 +536,7 @@ pub fn increment(value: &Value, up: bool, diag: &mut dyn Diagnostics) -> Result<
             return Err(PhpError::type_error(format!(
                 "Cannot {} {}",
                 if up { "increment" } else { "decrement" },
-                twig_value::types::zend_zval_value_name(value)
+                crate::value::types::zend_zval_value_name(value)
             ))
             .into());
         }
@@ -672,10 +672,10 @@ pub fn trigger_template_deprecation(
 pub fn test_empty(value: &Value, diag: &mut dyn Diagnostics) -> Result<bool, Exception> {
     if let Value::Object(object) = value {
         if object.instance_of("Countable") {
-            return Ok(twig_value::dim::count(value, 0, diag)? == 0);
+            return Ok(crate::value::dim::count(value, 0, diag)? == 0);
         }
         if object.instance_of("Traversable") {
-            return Ok(twig_value::object::iterator_count(object, diag)? == 0);
+            return Ok(crate::value::object::iterator_count(object, diag)? == 0);
         }
         if object.instance_of("Stringable") {
             return Ok(object.to_php_string(diag)?.is_empty());

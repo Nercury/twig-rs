@@ -10,9 +10,9 @@
 //! ```
 
 use serde_json::{Value as Json, json};
+use twig::value::object::{CallArgs, ObjectRef, StdClass};
+use twig::value::{Diagnostic, FetchMode, PhpResult, Value};
 use twig_test_support::classes::spl::SplObjectStorage;
-use twig_value::object::{CallArgs, ObjectRef, StdClass};
-use twig_value::{Diagnostic, FetchMode, PhpResult, Value};
 
 fn load() -> Json {
     let path = format!("{}/tests/vectors/spl_seek.json", env!("CARGO_MANIFEST_DIR"));

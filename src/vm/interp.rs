@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use twig_value::array::PreparedKey;
-use twig_value::object::FetchMode;
-use twig_value::{
+use crate::value::array::PreparedKey;
+use crate::value::object::FetchMode;
+use crate::value::{
     Array, ArrayKey, Diagnostic, Diagnostics, KeyContext, Level, PhpError, PhpString, Value,
     compare, convert, dim, ops,
 };
@@ -38,7 +38,7 @@ enum Flow {
 ///
 /// Every nested call of templates goes through here (bodies, parents, blocks, macros, includes, embeds, arrow
 /// functions called by filters and functions, and host callables calling back into the environment), so the unit
-/// runs with [stack growth](twig_value::stack): the depth is bounded by the environment's `max_depth` alone.
+/// runs with [stack growth](crate::value::stack): the depth is bounded by the environment's `max_depth` alone.
 pub(crate) fn run_unit(
     state: &mut VmState,
     out: &mut Output<'_>,
@@ -163,7 +163,7 @@ fn handle_template(handle: &Value, method: &str) -> Result<Arc<Template>, Except
     TemplateObject::template_of(handle).ok_or_else(|| {
         PhpError::error(format!(
             "Call to a member function {method}() on {}",
-            twig_value::types::zend_zval_type_name(handle)
+            crate::value::types::zend_zval_type_name(handle)
         ))
         .into()
     })
@@ -822,7 +822,7 @@ fn step_operators(
         Instr::Range => {
             let end = frame.pop();
             let start = frame.pop();
-            let range = twig_value::builtins::array::range(&start, &end, None, state)?;
+            let range = crate::value::builtins::array::range(&start, &end, None, state)?;
             frame.push(Value::Array(range));
         }
         Instr::HasSome | Instr::HasEvery => {
@@ -849,7 +849,7 @@ fn step_operators(
             let mut name = frame.pop();
             if *spread {
                 // `constant(...value)`: ZEND_SEND_UNPACK, then the parameters of `constant(string $name)`
-                use twig_value::object::{CallArgs, CalleeParams, FunctionKind, Param};
+                use crate::value::object::{CallArgs, CalleeParams, FunctionKind, Param};
                 let mut args = CallArgs::new();
                 let callee = CalleeParams {
                     params: &[b"name"],
@@ -1736,11 +1736,11 @@ fn callee_params<'a>(
     callable: &crate::extension::TwigCallable,
     php: &crate::extension::PhpCallable,
     names: &'a [&'a [u8]],
-) -> twig_value::object::CalleeParams<'a> {
+) -> crate::value::object::CalleeParams<'a> {
     use crate::extension::{CallableKind, TwigCallable};
-    use twig_value::object::FunctionKind;
+    use crate::value::object::FunctionKind;
     let input = usize::from(!matches!(callable, TwigCallable::Function(_)));
-    twig_value::object::CalleeParams {
+    crate::value::object::CalleeParams {
         params: names,
         variadic: php.parameters().last().is_some_and(|param| param.variadic),
         leading: callable
@@ -1777,7 +1777,7 @@ pub(crate) fn binary(
     right: &Value,
     diag: &mut dyn Diagnostics,
 ) -> Result<Value, Exception> {
-    use twig_value::ops::BinaryOp as V;
+    use crate::value::ops::BinaryOp as V;
     Ok(match op {
         BinaryOp::Add => ops::binary_op(V::Add, left, right, diag)?,
         BinaryOp::Sub => ops::binary_op(V::Sub, left, right, diag)?,
@@ -1787,7 +1787,7 @@ pub(crate) fn binary(
         // floor(a / b): ints become floats, floats are rounded down (PHPSRC/ext/standard/math.c, PHP_FUNCTION(floor))
         BinaryOp::FloorOfDiv => match ops::div(left, right, diag)? {
             Value::Int(i) => Value::Float(i as f64),
-            Value::Float(d) => Value::Float(twig_value::math::floor(d)),
+            Value::Float(d) => Value::Float(crate::value::math::floor(d)),
             other => other,
         },
         BinaryOp::Mod => ops::binary_op(V::Mod, left, right, diag)?,
@@ -1851,8 +1851,8 @@ fn read_context(
 mod names {
     use std::sync::LazyLock;
 
-    use twig_value::PhpString;
-    use twig_value::array::PreparedKey;
+    use crate::value::PhpString;
+    use crate::value::array::PreparedKey;
 
     macro_rules! name {
         ($($id:ident = $text:literal),* $(,)?) => {
@@ -1978,13 +1978,13 @@ fn loop_container<'a>(
 /// What a `$context['loop'][...]` write fetch found.
 enum LoopContainer<'a> {
     Array(&'a mut Array),
-    Object(twig_value::ObjectRef),
+    Object(crate::value::ObjectRef),
 }
 
 /// Whether an object's dimensions are the elements of its storage (`ArrayObject`, `ArrayIterator`: their
 /// `read_dimension` handler returns the element itself for writing, `spl_array_get_dimension_ptr()`), rather than a
 /// copy (`offsetGet()` of a userland `ArrayAccess`).
-fn writes_through(object: &twig_value::ObjectRef) -> bool {
+fn writes_through(object: &crate::value::ObjectRef) -> bool {
     object.instance_of("ArrayObject") || object.instance_of("ArrayIterator")
 }
 
@@ -2224,8 +2224,10 @@ fn restore_parent_context(mut context: Array, parent: Value) -> Result<Array, Ex
 
 /// `array_intersect_key($context, $_parent) + $_parent`, computed as written.
 fn rebuild_parent_context(context: Array, parent: Value) -> Result<Array, Exception> {
-    let intersected =
-        twig_value::builtins::array::array_intersect_key(&[Value::Array(context), parent.clone()])?;
+    let intersected = crate::value::builtins::array::array_intersect_key(&[
+        Value::Array(context),
+        parent.clone(),
+    ])?;
     let Value::Array(parent) = parent else {
         unreachable!("array_intersect_key() rejected a non-array");
     };
@@ -2262,7 +2264,7 @@ fn seq_destructure(
         core::destructure_sequence(state, &mut frame.context, &names, object)?;
         return Ok(value);
     }
-    let padded = twig_value::builtins::array::array_pad(
+    let padded = crate::value::builtins::array::array_pad(
         &value,
         &Value::Int(names.len() as i64),
         &Value::Null,

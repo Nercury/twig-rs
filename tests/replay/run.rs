@@ -35,6 +35,7 @@ use std::time::Duration;
 use twig::deprecation::IgnoreDeprecations;
 use twig::escaper::DefaultStrategy;
 use twig::extension::{DebugExtension, StringLoaderExtension};
+use twig::internals::date::FixedClock;
 use twig::lexer::LexerOptions;
 use twig::loader::ArrayLoader;
 use twig::runtime::{
@@ -43,7 +44,6 @@ use twig::runtime::{
 };
 use twig::source::Source;
 use twig::value::{Array, ArrayKey, Collect, Level, PhpError, PhpString, Value};
-use twig_date::FixedClock;
 use twig_test_support::{Autoescape, PhpState, TypedNode};
 
 use super::case::{Case, CaseData, ErrorsMode};

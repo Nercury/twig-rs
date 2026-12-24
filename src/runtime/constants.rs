@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use twig_value::object::ClassRef;
-use twig_value::object::builtin::ClassTable;
-use twig_value::{Diagnostics, PhpError, PhpResult, Value};
+use crate::value::object::ClassRef;
+use crate::value::object::builtin::ClassTable;
+use crate::value::{Diagnostics, PhpError, PhpResult, Value};
 
 /// A global constant: its value and the `#[\Deprecated]` suffix of a deprecated one.
 #[derive(Debug, Clone)]
@@ -15,7 +15,7 @@ struct GlobalConstant {
 
 /// The constants and classes of the environment, standing for PHP's constant and class tables.
 ///
-/// Preloaded: the built-in classes of `twig-value` (`ArrayObject`, `ArrayIterator`, `stdClass`, `Closure`, the core
+/// Preloaded: the built-in classes of [`twig::value`](crate::value) (`ArrayObject`, `ArrayIterator`, `stdClass`, `Closure`, the core
 /// interfaces), the date classes (`DateTimeInterface::ATOM`, ...) and the `DATE_*` constants. Hosts register more
 /// with [`Environment::add_constant`](super::Environment::add_constant) and
 /// [`Environment::add_class`](super::Environment::add_class).
@@ -44,9 +44,9 @@ impl Constants {
     pub fn new() -> Self {
         let mut classes = ClassTable::with_builtins();
         // the date classes are not in the built-in table; registering them cannot clash
-        let _ = twig_date::classes::register(&mut classes);
+        let _ = crate::date::classes::register(&mut classes);
         let mut globals = HashMap::new();
-        for constant in twig_date::classes::GLOBAL_CONSTANTS {
+        for constant in crate::date::classes::GLOBAL_CONSTANTS {
             globals.insert(
                 constant.name.as_bytes().to_vec(),
                 GlobalConstant {
@@ -109,9 +109,10 @@ impl Constants {
             };
             return match class.constant(&constant_name) {
                 Some(value) => {
-                    if let Some(suffix) =
-                        twig_date::classes::class_constant_deprecation(class.name(), &constant_name)
-                    {
+                    if let Some(suffix) = crate::date::classes::class_constant_deprecation(
+                        class.name(),
+                        &constant_name,
+                    ) {
                         diag.deprecated(format!(
                             "Constant {}::{constant_name} is deprecated {suffix}",
                             class.name()

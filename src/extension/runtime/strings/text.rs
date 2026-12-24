@@ -1,11 +1,11 @@
 //! `trim`, `nl2br`, `spaceless`, `striptags`, `replace`, `format`, `url_encode`, `json_encode` and
 //! `convert_encoding` (TWIG/src/Extension/CoreExtension.php).
 
-use twig_value::builtins::{format, string};
-use twig_value::object::{CallArgs, FunctionKind, Param};
-use twig_value::param::{self, Arg};
-use twig_value::types::get_debug_type;
-use twig_value::{Array, ArrayKey, PhpError, PhpString, Value, convert};
+use crate::value::builtins::{format, string};
+use crate::value::object::{CallArgs, FunctionKind, Param};
+use crate::value::param::{self, Arg};
+use crate::value::types::get_debug_type;
+use crate::value::{Array, ArrayKey, PhpError, PhpString, Value, convert};
 
 use super::{Call, CallResult, bind_user, or_empty, return_string};
 use crate::error::Error;
@@ -117,7 +117,7 @@ pub(super) fn spaceless(call: &mut Call<'_>) -> CallResult {
             let arg = Arg::new("preg_replace", 3, "subject").declared("array|string");
             let subject = match other {
                 Value::Object(object) => {
-                    match object.cast(twig_value::object::CastTarget::String, diag)? {
+                    match object.cast(crate::value::object::CastTarget::String, diag)? {
                         Some(Value::String(subject)) => subject,
                         Some(value) => convert::to_string(&value, diag)?,
                         None => return Err(arg.type_error("of type array|string", other).into()),

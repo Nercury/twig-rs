@@ -1,7 +1,7 @@
 //! Stack safety: no template, template data or host data overflows the native stack. A Rust stack overflow aborts the
 //! whole process, so every case runs on a thread of 1 MiB (the stack of the Windows main thread; Rust gives spawned
 //! threads 2 MiB), where each of them would have overflowed before the parser, the node visitors, the code generator,
-//! the VM and the value algorithms grew their stack (`twig_value::stack`). Expected outputs and errors are PHP Twig
+//! the VM and the value algorithms grew their stack (`twig::value::stack`). Expected outputs and errors are PHP Twig
 //! 3.31.1's on PHP 8.5.13 (oracle), or the documented twig-rs limits (`reference/deviations.md`: "Nesting", "Recursion
 //! depth", "Stack limits").
 

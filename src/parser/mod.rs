@@ -23,7 +23,7 @@ pub use context::{ParseContext, compile_source_error};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use twig_value::PhpError;
+use crate::value::PhpError;
 
 use crate::ast::{
     ArgumentKey, Arguments, ArrayExpr, BinaryOp, ChildKey, ConstantValue, Expr, ExprKind, Lossy,
@@ -243,7 +243,7 @@ pub struct Parser<'a> {
 /// Every level of the parser's recursion counts (a body, an expression, a parenthesis, `embed` twice), and so does
 /// every level of the trees the parser builds without recursion (a chain of operators, filters, attributes, string
 /// interpolations, the filters of `apply`): the limit bounds the depth of the tree that the node visitors and the
-/// code generator walk. The parser and those passes grow the stack as they need ([`twig_value::stack`]), so the
+/// code generator walk. The parser and those passes grow the stack as they need ([`crate::value::stack`]), so the
 /// limit only bounds the memory a template can make them use: at most about 120 MB in debug builds and 30 MB in
 /// optimized builds (12 KiB and 2.7 KiB per level of nested `for` tags, the costliest level).
 ///

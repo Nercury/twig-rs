@@ -7,14 +7,14 @@ mod common;
 
 use std::sync::LazyLock;
 
-use common::{Json, base64_decode};
-use twig_value::object::{
+use crate::value::object::{
     ArrayIterator, ArrayObject, CallArgs, ClassBuilder, ClassRef, Object, ObjectRef, PropertyInfo,
     PropertyStore, Visibility, builtin, undefined_method,
 };
-use twig_value::{
+use crate::value::{
     Array, ArrayKey, Diagnostics, Level, PhpError, PhpResult, PhpString, ThrowableClass, Value,
 };
+use common::{Json, base64_decode};
 
 use crate::escaper::DefaultStrategy;
 use crate::loader::ArrayLoader;
@@ -393,6 +393,9 @@ fn run_case(
 /// Runs every case of a topic in environments prepared by `customize` (called with the environment and the case)
 /// and fails with the list of mismatches.
 pub(super) fn run_topic(topic: &str, customize: &dyn Fn(&Environment, &Json)) {
+    if crate::without_vectors() {
+        return;
+    }
     let cases = Json::load_vectors(&format!("callables/strings/{topic}.gen.json"));
     let results = Json::load_vectors(&format!("callables/strings/{topic}.json"));
     let cases = cases.field("cases").as_array();

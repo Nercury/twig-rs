@@ -17,7 +17,7 @@ use std::any::Any;
 use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
-use twig_value::{PhpError, ThrowableClass};
+use crate::value::{PhpError, ThrowableClass};
 
 use crate::source::Source;
 

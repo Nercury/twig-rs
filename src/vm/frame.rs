@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use twig_value::object::{CallArgs, ObjectIterator};
-use twig_value::{Array, ArrayKey, Diagnostics, PhpError, ThrowableClass, Value};
+use crate::value::object::{CallArgs, ObjectIterator};
+use crate::value::{Array, ArrayKey, Diagnostics, PhpError, ThrowableClass, Value};
 
 use super::exception::Exception;
 use crate::lltl::Label;
@@ -36,7 +36,7 @@ const HINTS: usize = 16;
 
 /// The slot of [`Frame::hints`] for a name.
 #[inline]
-pub(crate) fn hint_slot(key: &twig_value::array::PreparedKey) -> usize {
+pub(crate) fn hint_slot(key: &crate::value::array::PreparedKey) -> usize {
     key.hash() as usize & (HINTS - 1)
 }
 
@@ -167,7 +167,7 @@ impl ArgList {
         self.args.positional.push(value);
     }
 
-    /// `...value` in a call: `ZEND_SEND_UNPACK` (PHPSRC/Zend/zend_vm_def.h), with `twig-value`'s port
+    /// `...value` in a call: `ZEND_SEND_UNPACK` (PHPSRC/Zend/zend_vm_def.h), with `twig::value`'s port
     /// ([`CallArgs::unpack`]): array elements with int keys are positional, string keys named; Traversables are
     /// iterated (canonical numeric string keys are positional). Knowing the `callee`, each named element is sent
     /// as PHP sends it (`zend_handle_named_arg()`: `Unknown named parameter $x`, `Named parameter $x overwrites
@@ -175,7 +175,7 @@ impl ArgList {
     pub(crate) fn unpack(
         &mut self,
         value: &Value,
-        callee: Option<&twig_value::object::CalleeParams<'_>>,
+        callee: Option<&crate::value::object::CalleeParams<'_>>,
         diag: &mut dyn Diagnostics,
     ) -> Result<(), Exception> {
         Ok(self.args.unpack(value, callee, diag)?)
@@ -186,7 +186,7 @@ impl ArgList {
 pub(crate) fn unpack_type_error(value: &Value, in_call: bool) -> Exception {
     let message = format!(
         "Only arrays and Traversables can be unpacked, {} given",
-        twig_value::types::zend_zval_value_name(value)
+        crate::value::types::zend_zval_value_name(value)
     );
     if in_call {
         PhpError::type_error(message).into()
@@ -220,7 +220,7 @@ pub(crate) fn array_unpack(
             let Some(mut iter) = object.get_iterator(diag)? else {
                 return Err(PhpError::type_error(format!(
                     "Only arrays and Traversables can be unpacked, {} given",
-                    twig_value::types::zend_zval_value_name(value)
+                    crate::value::types::zend_zval_value_name(value)
                 ))
                 .into());
             };
@@ -258,7 +258,7 @@ pub(crate) fn array_unpack(
 /// An active `foreach` over `$context['_seq']`.
 pub(crate) enum LoopIter {
     /// An array: iterated over a snapshot (`FE_RESET_R` takes the array by value).
-    Array(twig_value::array::IntoIter),
+    Array(crate::value::array::IntoIter),
     /// A Traversable object: its iterator and PHP's `iter->index` (`-1` after `FE_RESET_R`).
     Object {
         iter: Box<dyn ObjectIterator>,

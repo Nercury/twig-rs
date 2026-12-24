@@ -7,7 +7,7 @@
 //! and rendering runs the program on the [virtual machine](crate::vm). Host code reaches the composition of templates
 //! through [`TemplateWrapper`], [`BlockChain`] and [`MacroNamespace`], and attribute access and Twig's core helpers
 //! through the functions of [`CoreExtension`](crate::extension::CoreExtension) (see the
-//! [guide](crate#templates-from-rust)).
+//! [guide](crate::guide::templates_from_rust)).
 
 pub(crate) mod attribute;
 mod block_chain;
@@ -26,6 +26,7 @@ pub mod sandbox;
 mod template;
 mod typed_property;
 
+pub use crate::date::{Clock, DateContext, FixedClock, SystemClock};
 pub use attribute::ARRAY_LIKE_CLASSES;
 pub use block_chain::{BlockChain, BlockChainTemplate};
 pub use constants::Constants;
@@ -48,7 +49,7 @@ pub use sandbox::{
 pub(crate) use template::{Blocks, TemplateObject};
 pub use template::{Template, TemplateWrapper};
 // The charset converters of `EnvironmentOptions::iconv_backend`: the trait, UTF-8 only and, with the `true-twig` feature,
-// twig-value's clean-room converter.
+// the clean-room converter.
 #[cfg(feature = "true-twig")]
-pub use twig_value::builtins::string::BasicIconv;
-pub use twig_value::builtins::string::{IconvBackend, Utf8Iconv};
+pub use crate::value::builtins::string::BasicIconv;
+pub use crate::value::builtins::string::{IconvBackend, Utf8Iconv};

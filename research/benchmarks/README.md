@@ -1,5 +1,8 @@
 # Benchmarks: twig-rs and PHP Twig
 
+(Written when the value model, the date code and PCRE2's wrapper were crates of their own: `twig-value` is `src/value` since
+2026-12-24, `twig-timelib` `src/timelib`, `twig-pcre` `src/pcre`, `twig_unicode` `src/unicode`.)
+
 A comparison of twig-rs with PHP Twig 3.31.1 on PHP 8.5.13, over the scenarios and micro templates of the criterion
 benchmarks in `benches/` (see `benches/README.md`), measured on 2026-11-27 before and after the second profiling pass:
 twig-rs at `a258816` and at `9e99e9d` (the pass, merged with the fixes after fuzz round 7). Both engines produce

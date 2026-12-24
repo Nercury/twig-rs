@@ -14,7 +14,7 @@ ignore = []
 
 [licenses]
 confidence-threshold = 0.93
-# The licences of the workspace's own crates (NOTICE lists what each covers) and of the dependencies. Only what some
+# The licences of twig and twig-test-support (NOTICE lists what each covers) and of the dependencies. Only what some
 # crate needs is listed: cargo-deny warns about entries nothing uses.
 allow = [
     "Apache-1.0",
@@ -37,9 +37,8 @@ ignore = false
 
 [bans]
 multiple-versions = "warn"
-# Path dependencies without a version are wildcards (and block `cargo publish`): the workspace's path dependencies
-# on published crates carry the release version ([workspace.dependencies]). Unpublished crates and dev-dependencies
-# may keep version-less path dependencies (allow-wildcard-paths).
+# Path dependencies without a version are wildcards. The only ones are those between twig and the unpublished
+# twig-test-support, its dev-dependency (allow-wildcard-paths).
 wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"

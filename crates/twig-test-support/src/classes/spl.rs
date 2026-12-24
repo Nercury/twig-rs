@@ -1,4 +1,4 @@
-//! The SPL classes fixture DATA uses that `twig-value` does not provide: `SplObjectStorage`
+//! The SPL classes fixture DATA uses that `twig::value` does not provide: `SplObjectStorage`
 //! (PHPSRC/ext/spl/spl_observer.c), `SplFileInfo` (PHPSRC/ext/spl/spl_directory.c) and
 //! `CallbackFilterIterator` with its parents `FilterIterator` and `IteratorIterator`
 //! (PHPSRC/ext/spl/spl_iterators.c).
@@ -7,13 +7,13 @@
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use twig_value::object::{
+use twig::value::object::{
     CallArgs, ClassBuilder, ClassRef, Closure, FetchMode, FunctionKind, MethodParams, Object,
     ObjectIterator, ObjectRef, Param, PropertyEntry, PropertyPurpose, PropertyStore, Visibility,
     builtin, std_has_dimension, std_read_dimension,
 };
-use twig_value::param::Arg;
-use twig_value::{
+use twig::value::param::Arg;
+use twig::value::{
     Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, ThrowableClass, Value, convert,
 };
 
@@ -320,7 +320,7 @@ impl Object for SplObjectStorage {
             "count" => {
                 let f = format!("{C}::count");
                 let a = bind("count")?;
-                let mode = twig_value::param::parse_long(&a[0], &Arg::new(&f, 1, "mode"), diag)?;
+                let mode = twig::value::param::parse_long(&a[0], &Arg::new(&f, 1, "mode"), diag)?;
                 if mode == 1 {
                     return Err(not_supported(&self.class, "count"));
                 }
@@ -386,7 +386,7 @@ impl Object for SplObjectStorage {
                 let f = format!("{C}::seek");
                 let a = bind("seek")?;
                 let position =
-                    twig_value::param::parse_long(&a[0], &Arg::new(&f, 1, "offset"), diag)?;
+                    twig::value::param::parse_long(&a[0], &Arg::new(&f, 1, "offset"), diag)?;
                 let mut st = self.state();
                 if position < 0 || position >= st.entries.len() as i64 {
                     return Err(PhpError::new(
@@ -421,12 +421,12 @@ impl Object for SplObjectStorage {
             }
             "__debuginfo" => {
                 internal_none(C, "__debugInfo", &args)?;
-                Ok(Value::Array(twig_value::object::property_entries_to_array(
-                    self.debug_entries(),
-                )))
+                Ok(Value::Array(
+                    twig::value::object::property_entries_to_array(self.debug_entries()),
+                ))
             }
             _ if self.class.method(method).is_some() => Err(not_supported(&self.class, method)),
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(twig::value::object::undefined_method(&self.class, method)),
         }
     }
 
@@ -544,7 +544,7 @@ impl SplObjectStorage {
             let _ = storage.push(Value::Array(pair));
         }
         out.push(PropertyEntry {
-            key: ArrayKey::Str(twig_value::object::mangle_property_name(
+            key: ArrayKey::Str(twig::value::object::mangle_property_name(
                 Visibility::Private,
                 "SplObjectStorage",
                 b"storage",
@@ -686,7 +686,7 @@ impl SplFileInfo {
     fn debug_entries(&self) -> Vec<PropertyEntry> {
         let mut out = self.props.entries(&self.class);
         let private = |name: &[u8]| {
-            ArrayKey::Str(twig_value::object::mangle_property_name(
+            ArrayKey::Str(twig::value::object::mangle_property_name(
                 Visibility::Private,
                 "SplFileInfo",
                 name,
@@ -771,7 +771,8 @@ impl Object for SplFileInfo {
             "getbasename" => {
                 let f = format!("{C}::getBasename");
                 let a = bind_internal(C, "getBasename", spl_file_info_params, &args)?;
-                let suffix = twig_value::param::parse_str(&a[0], &Arg::new(&f, 1, "suffix"), diag)?;
+                let suffix =
+                    twig::value::param::parse_str(&a[0], &Arg::new(&f, 1, "suffix"), diag)?;
                 let name = self.file_name_part().ok_or_else(not_initialized)?;
                 Ok(Value::String(php_basename(
                     name.as_bytes(),
@@ -790,7 +791,8 @@ impl Object for SplFileInfo {
             "__construct" => {
                 let f = format!("{C}::__construct");
                 let a = bind_internal(C, "__construct", spl_file_info_params, &args)?;
-                let path = twig_value::param::parse_str(&a[0], &Arg::new(&f, 1, "filename"), diag)?;
+                let path =
+                    twig::value::param::parse_str(&a[0], &Arg::new(&f, 1, "filename"), diag)?;
                 if path.contains(&0) {
                     return Err(
                         Arg::new(&f, 1, "filename").value_error("must not contain any null bytes")
@@ -801,12 +803,12 @@ impl Object for SplFileInfo {
             }
             "__debuginfo" => {
                 internal_none(C, "__debugInfo", &args)?;
-                Ok(Value::Array(twig_value::object::property_entries_to_array(
-                    self.debug_entries(),
-                )))
+                Ok(Value::Array(
+                    twig::value::object::property_entries_to_array(self.debug_entries()),
+                ))
             }
             _ if self.class.method(method).is_some() => Err(not_supported(&self.class, method)),
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(twig::value::object::undefined_method(&self.class, method)),
         }
     }
 
@@ -1116,7 +1118,7 @@ impl Object for CallbackFilterIterator {
                 self.accept(diag)
             }
             "__construct" => Err(not_supported(&self.class, method)),
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(twig::value::object::undefined_method(&self.class, method)),
         }
     }
 }

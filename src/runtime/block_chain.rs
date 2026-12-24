@@ -4,8 +4,8 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use twig_value::types::get_debug_type;
-use twig_value::{Array, PhpError, PhpString, ThrowableClass, Value, ops};
+use crate::value::types::get_debug_type;
+use crate::value::{Array, PhpError, PhpString, ThrowableClass, Value, ops};
 
 use super::composition;
 use super::environment::Environment;

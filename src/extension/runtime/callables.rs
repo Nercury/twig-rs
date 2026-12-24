@@ -15,9 +15,9 @@
 
 use std::sync::Arc;
 
-use twig_value::object::{CallArgs, ClassRef, Closure, MethodInfo, ObjectRef, Visibility};
-use twig_value::types::zend_zval_type_name;
-use twig_value::{Array, Diagnostics, PhpError, PhpResult, PhpString, ThrowableClass, Value};
+use crate::value::object::{CallArgs, ClassRef, Closure, MethodInfo, ObjectRef, Visibility};
+use crate::value::types::zend_zval_type_name;
+use crate::value::{Array, Diagnostics, PhpError, PhpResult, PhpString, ThrowableClass, Value};
 
 use super::misc::constants::{find_class, is_abstract_method, is_trait, twig_class};
 use crate::runtime::Environment;
@@ -635,7 +635,7 @@ mod tests {
     use crate::loader::ArrayLoader;
 
     fn reason(env: &Environment, value: Value) -> Option<String> {
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
         match is_callable(env, &value, true, &mut diag).unwrap() {
             Ok(_) => None,
             Err(reason) => Some(reason.to_string_lossy().into_owned()),
@@ -709,7 +709,7 @@ mod tests {
             ),
             None
         );
-        let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+        let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
         let error = check_callable(
             env,
             &Value::Int(1),
@@ -743,7 +743,7 @@ mod tests {
     fn dynamic_calls_follow_zend_init_dynamic_call() {
         let env = Environment::new(ArrayLoader::new(Vec::<(String, String)>::new()));
         let message = |value: Value| {
-            let mut diag: Vec<twig_value::Diagnostic> = Vec::new();
+            let mut diag: Vec<crate::value::Diagnostic> = Vec::new();
             init_dynamic_call(&env, &value, &mut diag)
                 .map(|_| String::new())
                 .unwrap_or_else(|error| error.message().to_string_lossy().into_owned())

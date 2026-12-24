@@ -9,12 +9,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use twig_value::object::{
+use twig::value::object::{
     ArrayIterator, CallArgs, ClassBuilder, ClassRef, FetchMode, MethodParams, Object, ObjectRef,
     Param, PropertyInfo, PropertyStore, Visibility, builtin,
 };
-use twig_value::param::{DeclaredType, UserArg, verify_user_arg};
-use twig_value::{Array, Diagnostics, PhpError, PhpResult, PhpString, Value, convert, dim, ops};
+use twig::value::param::{DeclaredType, UserArg, verify_user_arg};
+use twig::value::{Array, Diagnostics, PhpError, PhpResult, PhpString, Value, convert, dim, ops};
 
 use crate::php::{self, ArrayPointer, bind_user, verify_return};
 
@@ -536,7 +536,7 @@ impl Object for UserObject {
 }
 
 fn undefined(o: &UserObject, method: &str) -> PhpError {
-    twig_value::object::undefined_method(&o.class, method)
+    twig::value::object::undefined_method(&o.class, method)
 }
 
 /// Binds a method without parameters (unknown named arguments still throw).
@@ -583,7 +583,7 @@ fn twig_test_foo(
         // return strtolower($value);
         "strtolower" => {
             let a = o.bind("strToLower", args)?;
-            twig_value::builtins::string::strtolower(&a[0], diag).map(Value::String)
+            twig::value::builtins::string::strtolower(&a[0], diag).map(Value::String)
         }
         // $this->position = 0;
         "rewind" => {
@@ -712,7 +712,7 @@ fn iterator_aggregate_stub(
             it.invoke_method("__construct", CallArgs::from(vec![data]), diag)?;
             verify_return(
                 Value::Object(it),
-                &DeclaredType::new(&["Traversable"], twig_value::param::TypeMask::NONE),
+                &DeclaredType::new(&["Traversable"], twig::value::param::TypeMask::NONE),
                 &o.function("getIterator"),
                 diag,
             )
@@ -761,9 +761,9 @@ fn simple_iterator_for_testing(
         // return str_repeat('X', iterator_count($this) + 10);
         "__tostring" => {
             no_params(o, "__toString", args)?;
-            let count = twig_value::object::iterator_count(this, diag)?;
+            let count = twig::value::object::iterator_count(this, diag)?;
             let times = ops::add(&Value::Int(count), &Value::Int(10), diag)?;
-            let s = twig_value::builtins::string::str_repeat(&Value::from("X"), &times, diag)?;
+            let s = twig::value::builtins::string::str_repeat(&Value::from("X"), &times, diag)?;
             verify_return(
                 Value::String(s),
                 &php::STRING,
@@ -1039,14 +1039,14 @@ mod tests {
             "",
         ));
         let params = foo.method_params("BAR").unwrap();
-        assert_eq!(params.kind, twig_value::object::FunctionKind::User);
+        assert_eq!(params.kind, twig::value::object::FunctionKind::User);
         let names: Vec<&str> = params.params.iter().map(|p| p.name).collect();
         assert_eq!(names, ["param1", "param2"]);
         let mut spread = Array::new();
         spread.insert("zz", 1);
         let _ = spread.push(2);
         let error = params
-            .unpack(&Value::Array(spread), &mut twig_value::Ignore)
+            .unpack(&Value::Array(spread), &mut twig::value::Ignore)
             .unwrap_err();
         assert_eq!(error.message(), "Unknown named parameter $zz");
         let magic = ObjectRef::new(UserObject::new_without_constructor(

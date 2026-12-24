@@ -30,7 +30,7 @@ use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use twig_value::{Array, ArrayKey, Ignore, PhpString, Value, compare, convert, numeric, ops};
+use crate::value::{Array, ArrayKey, Ignore, PhpString, Value, compare, convert, numeric, ops};
 
 use crate::ast::{
     self, BinaryOp, ConstantValue, Expr, ExprKind, FilterKind, FunctionKind, TempName, TestKind,
@@ -528,7 +528,7 @@ impl PhpModel {
                 Element::Spread(other) => {
                     return Err(CompileFatal(format!(
                         "Only arrays and Traversables can be unpacked, {} given",
-                        twig_value::types::zend_zval_value_name(&other)
+                        crate::value::types::zend_zval_value_name(&other)
                     )));
                 }
                 Element::Keyed(key, value) => {
@@ -903,10 +903,10 @@ fn is_op_long_compatible(op: &Value) -> bool {
         Value::Float(d) => convert::is_long_compatible(*d, convert::dval_to_lval_silent(*d)),
         Value::String(s) => match numeric::is_numeric_str_function(s.as_bytes()) {
             None => false,
-            Some(twig_value::Number::Float(d)) => {
+            Some(crate::value::Number::Float(d)) => {
                 convert::is_long_compatible(d, convert::dval_to_lval_silent(d))
             }
-            Some(twig_value::Number::Int(_)) => true,
+            Some(crate::value::Number::Int(_)) => true,
         },
         _ => true,
     }

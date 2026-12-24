@@ -1,8 +1,8 @@
 # Changelog
 
 All notable changes to twig-rs are documented in this file. The format is based on
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crates follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Every crate of the workspace has the same version.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and twig follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased — 0.2.0
 
@@ -23,15 +23,14 @@ bug.
   PHP diagnostics (warnings, notices, deprecations) go to a policy of the environment instead of being printed.
 - Conformance: all 500 runnable cases of Twig 3.31.1's integration fixtures pass, Twig's behaviour-level PHPUnit
   tests are ported, and the differences found by differential fuzzing against PHP are pinned by regression vectors.
-- The crates under the engine, which reproduce the PHP layer Twig runs on:
-  - `twig-value`: PHP 8.5's value model (null, bool, int, float, byte strings, ordered arrays, objects), its
-    operators, comparisons and conversions, float formatting, and the PHP builtins Twig calls.
-  - `twig-unicode`: Unicode 17.0 tables and mbstring-compatible case mapping and UTF-8 functions.
-  - `twig-pcre` (optional): PCRE2 10.44 as bundled with PHP (compiled from the vendored C sources, with the JIT) and PHP's
-    `preg_match()` semantics, for the `matches` operator.
-  - `twig-timelib`: a Rust port of timelib 2022.17 with timezonedb 2026.6.
-  - `twig-date`: PHP's `DateTime`, `DateTimeImmutable`, `DateTimeZone`, `DateInterval` and `DatePeriod` and the date
-    functions, on twig-timelib.
+- The PHP layer Twig runs on, in the same crate:
+  - `twig::value`: PHP 8.5's value model (null, bool, int, float, byte strings, ordered arrays, objects), its
+    operators, comparisons and conversions, float formatting, and the PHP builtins Twig calls;
+  - Unicode 17.0 tables and mbstring-compatible case mapping;
+  - a Rust port of timelib 2022.17 with timezonedb 2026.6, and PHP's `DateTime`, `DateTimeImmutable`, `DateTimeZone`,
+    `DateInterval` and `DatePeriod`. `Environment::date_context()` sets the default timezone and the clock
+    (`runtime::DateContext`, `FixedClock`);
+  - with the `true-twig` feature PCRE2 10.44 as bundled with PHP (compiled from the vendored C sources, with the JIT).
 - Cargo features of `twig`:
   - `serde` (default): `twig::to_context` and `twig::to_value` turn anything that implements serde's `Serialize` into
     template data; `default-features = false` builds twig without serde.
@@ -51,7 +50,7 @@ bug.
   `TwigMacro`), `CoreExtension::get_attribute()` and the other static helpers of `CoreExtension`, runtime loaders
   (`Environment::add_runtime_loader()`, `FactoryRuntimeLoader`), `Environment::reset_globals()` and
   `is_template_fresh()`, `SecurityChecker::new()` and its checks, `Sandbox::stream()`/`stream_block()`; in
-  twig-value, `RecursiveArrayIterator` and objects of host classes extending `ArrayObject` or `ArrayIterator`.
+  `twig::value`, `RecursiveArrayIterator` and objects of host classes extending `ArrayObject` or `ArrayIterator`.
 - Per-render globals: `TemplateWrapper::with_globals(globals)` renders with `globals` set over the environment's
   globals, for one render only (`env.load("page")?.with_globals(context! { app => ... }).render(context)`): request
   data reaches everything the environment's globals reach (the page, its parents and blocks, includes, embeds, macros
@@ -74,14 +73,14 @@ bug.
   (`Node::custom()`, `Expr::custom()`) that compile themselves with `lltl::Compiler`, the counterpart of Twig's
   `Compiler` (children, output, context and locals, jumps, callables and Rust closures through `NodeRuntime`), and
   that the escaper, sandbox and optimizer treat as the core class they declare (filter, function, test, operator).
-- `NOTICE` files listing the third-party code and data each crate contains and their licences.
+- `NOTICE` lists the third-party code and data in the package and their licences.
 - Instruction fusion: when a unit is compiled, frequent instruction sequences become fused instructions
   (`lltl::Instr::CallStack`, `CallName`, `CopyName`, `StoreConst`, `GetAttrConst`, `BinaryConst`, `BinaryStore`,
   `NameBinaryStore`, `JumpIfCompare`) and constant array literals become constants; `Program::disassemble()` lists the fused code.
   `lltl::Instr` is `#[non_exhaustive]`.
-- twig-value: `Array::edit()` (`ArrayEdit`), several writes to an array that is separated once;
+- `twig::value`: `Array::edit()` (`ArrayEdit`), several writes to an array that is separated once;
   `Array::get_prepared_hinted()` and `insert_prepared_hinted()`, lookups that try a remembered position first, and
-  `PreparedKey::hash()`. Array tables are `triomphe::Arc`s (a new dependency of twig-value), whose uniqueness check
+  `PreparedKey::hash()`. Array tables are `triomphe::Arc`s (a new dependency), whose uniqueness check
   before a write is a load.
 - `auto_reload` works (it was stored but never read): with it (the default when `debug` is on, as in Twig), every load
   of a template by name checks the template against the time it was compiled (`Environment::is_template_fresh()`:
@@ -97,11 +96,9 @@ bug.
   (`SourceExcerpt`: name, path, line, column, numbered lines) for error pages and logs, also without `debug`: the
   environment keeps the code of templates compiled without it for the excerpt, while their source context keeps
   Twig's empty code.
-- twig-value: `Array` implements `Extend<(K, V)>` and `FromIterator<(K, V)>` for any `K: Into<ArrayKey>` and
+- `twig::value`: `Array` implements `Extend<(K, V)>` and `FromIterator<(K, V)>` for any `K: Into<ArrayKey>` and
   `V: Into<Value>` (`FromIterator` took `Value`s only), each pair written as `insert()` writes it: `page.extend(request)`
   merges two contexts with PHP's key normalisation, the last write winning.
-- twig-timelib: `TzInfo::posix_cache`, the DST transitions of a zone's POSIX rules computed once per year (a public
-  field, so code building a `TzInfo` with a struct literal adds `posix_cache: Default::default()`).
 - Stack safety: no template, template data or host data overflows the native stack, in debug and release builds, on any
   thread, whatever the size of its stack. The parser, the node visitors, the code generator, the drop of syntax trees
   and programs, every template call of the VM (bodies, blocks, macros, includes, arrow functions), the recursive
@@ -109,8 +106,8 @@ bug.
   of printed values (arrays and `Traversable`s nested by templates or the host), the iterators `filter` returns for a
   `Traversable`, nested `__toString()` calls, chained loaders and the check of nested `embed` tags run on stack segments
   of 1 MiB allocated on the heap, and move to the next segment when less than 256 KiB of the current one is left
-  (`twig_value::stack`). A thread keeps the segment it used last, so the first check of a render moves there in about 25
-  nanoseconds. The segments come from the `corosensei` crate, a new dependency of twig-value and twig-pcre, which
+  (`twig::value::stack`). A thread keeps the segment it used last, so the first check of a render moves there in about 25
+  nanoseconds. The segments come from the `corosensei` crate, a new dependency, which
   switches stacks in inline assembly: no C compiler or assembler is needed for it. Where it has no stack switching
   (wasm32, Windows on ARM, PowerPC, s390x, MIPS) everything runs on the thread's own stack and deep nesting can overflow
   it. PCRE2 compiles patterns on a segment of its own. Nested arrays are freed in a loop where the stack is not known to
@@ -164,7 +161,7 @@ bug.
   deep` for the elements of arrays nested 52,070 deep, and the 9,453rd nested call of `__toString()` (a
   `__toString()` returning a `Stringable` object) throws PHP's `Maximum call stack size of 8339456 bytes ...
   reached. Infinite recursion?`, which each call below turns into a `TypeError`
-  (`twig_value::object::MAX_TO_STRING_DEPTH`). Walks up a cycle of parents (`block('x') is defined`, and the lookups
+  (`twig::value::object::MAX_TO_STRING_DEPTH`). Walks up a cycle of parents (`block('x') is defined`, and the lookups
   of macros: `m.nope()`, `m.nope is defined`, which looped forever) stop at `max_depth` instead of overflowing the
   stack. `max_depth` counts the units of the renders a render runs inside of on the same thread, so that a host
   callable rendering a template from inside a render cannot recurse without bound.
@@ -176,8 +173,8 @@ bug.
   `sprintf`, `number_format`, `json_encode` and `range` already did.
 - `ast::Expr` and `ast::Node` drop their children with stack growth, so they cannot be destructured by value any more:
   `Expr::into_kind()` and `Node::into_kind()` take them apart.
-- Licensing: twig-rs remains BSD-3-Clause; each crate's `license` field adds the licences of the code it ports (PHP
-  License 3.01, Zend Engine License 2.00 and others, see `NOTICE`). twig-timelib is MIT like timelib.
+- Licensing: twig-rs remains BSD-3-Clause; the `license` field adds the licences of the code it ports (PHP License 3.01,
+  Zend Engine License 2.00, MIT for timelib and others, see `NOTICE`).
 
 ### Removed
 

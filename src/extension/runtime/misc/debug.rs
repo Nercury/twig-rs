@@ -1,7 +1,7 @@
 //! The `dump` function of the `DebugExtension` (TWIG/src/Extension/DebugExtension.php): `var_dump()` captured into
 //! a string.
 
-use twig_value::{Array, PhpError, PhpString, Value, dump};
+use crate::value::{Array, PhpError, PhpString, Value, dump};
 
 use crate::extension::runtime::{Call, CallResult};
 

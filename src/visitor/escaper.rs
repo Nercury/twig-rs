@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use twig_value::PhpError;
+use crate::value::PhpError;
 
 use super::safe_analysis::{check_analysis, is_operator_escape, is_safe_for};
 use super::{NodeVisitor, Visit, VisitContext, VisitResult, priority};

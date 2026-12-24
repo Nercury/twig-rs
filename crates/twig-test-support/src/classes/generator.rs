@@ -9,11 +9,11 @@
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use twig_value::object::{
+use twig::value::object::{
     CallArgs, ClassBuilder, ClassRef, FunctionKind, MethodParams, Object, ObjectIterator,
     ObjectRef, Param, PropertyEntry, PropertyPurpose, builtin,
 };
-use twig_value::{ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value};
+use twig::value::{ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value};
 
 /// One step of a generator body: runs to the next `yield` (`Some((key, value))`) or to the end
 /// (`None`).
@@ -245,14 +245,14 @@ impl Object for Generator {
             }
             "__debuginfo" => {
                 none(&args)?;
-                let mut a = twig_value::Array::new();
+                let mut a = twig::value::Array::new();
                 a.insert("function", Value::from(self.function.as_str()));
                 Ok(Value::Array(a))
             }
             "send" | "throw" => Err(PhpError::error(format!(
                 "Generator::{name}() is not supported by twig-test-support"
             ))),
-            _ => Err(twig_value::object::undefined_method(&self.class, method)),
+            _ => Err(twig::value::object::undefined_method(&self.class, method)),
         }
     }
 

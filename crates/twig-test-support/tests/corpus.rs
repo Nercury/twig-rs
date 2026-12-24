@@ -19,13 +19,13 @@ use std::sync::LazyLock;
 
 use serde_json::Value as Json;
 use support::{StubFactory, stub_hook};
+use twig::value::Value;
 use twig_test_support::compare::{CompareOptions, compare_trees};
 use twig_test_support::encode::Encoder;
 use twig_test_support::{
     Autoescape, CacheOption, Corpus, Declared, NoFactory, Phase, SupplementStatus, TypedNode,
     Unsupported, convert,
 };
-use twig_value::Value;
 
 fn corpus() -> &'static Corpus {
     static CORPUS: LazyLock<Corpus> =
@@ -559,7 +559,7 @@ fn values_are_exact() {
         get(&v, "included_loaded"),
         get(&v, "included_loaded_internal"),
     );
-    assert!(twig_value::object::ObjectRef::ptr_eq(
+    assert!(twig::value::object::ObjectRef::ptr_eq(
         a.as_object().unwrap(),
         b.as_object().unwrap()
     ));
@@ -567,16 +567,16 @@ fn values_are_exact() {
     // Cycles: foo->position->position === foo.
     let v = ctx("tests/in_with_objects.test");
     let foo = get(&v, "object");
-    let mut d = twig_value::Collect::new();
+    let mut d = twig::value::Collect::new();
     let pos = foo
         .as_object()
         .unwrap()
-        .read_property(b"position", twig_value::FetchMode::Read, &mut d)
+        .read_property(b"position", twig::value::FetchMode::Read, &mut d)
         .unwrap();
     let back = pos
         .as_object()
         .unwrap()
-        .read_property(b"position", twig_value::FetchMode::Read, &mut d)
+        .read_property(b"position", twig::value::FetchMode::Read, &mut d)
         .unwrap();
     assert!(back.identical(&foo));
     let list = get(&v, "object_list");

@@ -13,7 +13,7 @@ mixes
   * random short byte strings over a small alphabet (to hit odd scanner paths: NUL, NBSP, signs, dots).
 "format" pairs createFromFormat() formats with inputs built from matching and mismatching pieces; "local"
 converts timestamps (dense around DST changes of any year, plus the whole 64-bit range) in every zone of the
-database (zone names are read from crates/twig-timelib/src/tzdb/index.rs).  The other modes exercise the rest of
+database (zone names are read from src/timelib/tzdb/index.rs).  The other modes exercise the rest of
 the API: DateTimeZone names (zone), DateTime::diff() (diff), add()/sub() with civil and wall intervals (add),
 setDate()/setTime()/setISODate()/setTimestamp() (mk), zone lookups and POSIX transitions (info), the parsed tzfile
 of every zone (tzfile), dow.c and epoch-day arithmetic (dow), timezone_name_from_abbr() (abbr), ISO 8601 interval
@@ -21,7 +21,7 @@ strings (ival; php-src test literals are included when a test directory is given
 fill_holes() (fmtinit); "raw" runs update_ts()/update_from_sse() on unfilled parse results, "posix" parses POSIX TZ
 strings, "hms" covers the decimal-hour helpers, "formatx" uses a custom format map with the ISO and minutes
 specifiers and a prefix character, "trans" places diff/add/mk/init/modify within hours of the real transitions
-listed in crates/twig-timelib/tests/vectors/zones.json, "extreme" feeds amounts, dates and base times near the
+listed in tests/vectors/timelib/zones.json, "extreme" feeds amounts, dates and base times near the
 64-bit limits to parse/init/modify/local, and "special" emits fixed edge cases (more than 1000 errors,
 overflowing relative amounts, expanded years equal to TIMELIB_UNSET, NNBSP in log dates, ISO weeks past year end).
 """
@@ -81,8 +81,8 @@ ZONES = ["UTC", "Europe/Paris", "America/New_York", "Asia/Kolkata", "Australia/L
 BASES = [0, 1700000000, 1711846800, 1730000000, 951782400, -1000000000, 2147483647, 4102444800, 1616893200,
          1636246800]
 
-ZONE_IDX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "crates", "twig-timelib",
-                        "src", "tzdb", "index.rs")
+ZONE_IDX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "timelib",
+                        "tzdb", "index.rs")
 
 
 def literals(test_dir):
@@ -313,7 +313,7 @@ def mk_lines(rng, count):
         yield "mk %s %d %s %s" % (hexs(z), ts, op, " ".join(str(x) for x in v))
 
 
-ZONES_JSON = os.path.join(os.path.dirname(ZONE_IDX), "..", "..", "tests", "vectors", "zones.json")
+ZONES_JSON = os.path.join(os.path.dirname(ZONE_IDX), "..", "..", "..", "tests", "vectors", "timelib", "zones.json")
 
 
 def transitions():

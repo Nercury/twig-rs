@@ -1,9 +1,9 @@
 //! `split` and `join` (TWIG/src/Extension/CoreExtension.php).
 
-use twig_value::builtins::{array, string};
-use twig_value::object::Param;
-use twig_value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Array, Diagnostics, PhpString, Value, compare, convert, ops};
+use crate::value::builtins::{array, string};
+use crate::value::object::Param;
+use crate::value::param::{self, Arg, DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{Array, Diagnostics, PhpString, Value, compare, convert, ops};
 
 use super::mb;
 use super::{Call, CallResult, bind_user, or_empty, return_string};

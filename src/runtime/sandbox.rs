@@ -34,9 +34,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
-use twig_value::object::ObjectRef;
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
-use twig_value::{Array, Diagnostics, Ignore, PhpError, PhpString, ThrowableClass, Value, convert};
+use crate::value::object::ObjectRef;
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::{
+    Array, Diagnostics, Ignore, PhpError, PhpString, ThrowableClass, Value, convert,
+};
 
 use super::environment::Environment;
 use super::markup::Markup;
@@ -617,7 +619,7 @@ impl SecurityPolicyInterface for SecurityPolicy {
 /// `checkPropertyAllowed()` fails when it reaches such a key (an earlier entry that matched stops it first). Any other
 /// key is a class name, fetched without autoloading: an unknown class is no instance.
 fn instance_of_key(object: &ObjectRef, class: &str) -> std::result::Result<bool, SecurityError> {
-    if twig_value::key::handle_numeric_str(class.as_bytes()).is_some() {
+    if crate::value::key::handle_numeric_str(class.as_bytes()).is_some() {
         return Err(SecurityError::php(PhpError::error(
             "Class name must be a valid object or a string",
         )));
@@ -975,15 +977,15 @@ impl SecurityChecker {
             Value::Array(array) => array,
             Value::Object(object) if object.instance_of("Traversable") => {
                 seen.insert(object.id());
-                twig_value::object::iterator_to_array(&object, true, state)?
+                crate::value::object::iterator_to_array(&object, true, state)?
             }
             other => {
-                return Err(twig_value::param::UserArg::new(
+                return Err(crate::value::param::UserArg::new(
                     "Twig\\Sandbox\\SecurityChecker::ensureSpreadAllowed",
                     1,
                     "obj",
                 )
-                .type_error(&twig_value::param::DeclaredType::iterable(), &other)
+                .type_error(&crate::value::param::DeclaredType::iterable(), &other)
                 .into());
             }
         };
@@ -1050,7 +1052,7 @@ impl SecurityChecker {
                 }
                 return Ok(None);
             }
-            let array = twig_value::object::iterator_to_array(object, true, state)?;
+            let array = crate::value::object::iterator_to_array(object, true, state)?;
             self.ensure_array(state, &array, line, source, seen)?;
             if !stringable {
                 return Ok(Some(array));

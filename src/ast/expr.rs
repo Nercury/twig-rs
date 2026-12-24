@@ -51,7 +51,7 @@ pub struct SandboxedFunction {
 
 impl Clone for Expr {
     /// Twig's `__clone()` (a deep clone). The parser's precedence bookkeeping is not copied, as a PHP clone is a new
-    /// key of the parser's weak map. Each level clones with [stack growth](twig_value::stack): trees nest as deep as
+    /// key of the parser's weak map. Each level clones with [stack growth](crate::value::stack): trees nest as deep as
     /// templates write them.
     fn clone(&self) -> Self {
         Expr {
@@ -85,7 +85,7 @@ impl fmt::Debug for Expr {
 
 impl Drop for Expr {
     /// Drops the children in place while the stack has room, else on a new stack segment
-    /// ([stack growth](twig_value::stack)): trees nest as deep as templates write them (the parser builds left-deep
+    /// ([stack growth](crate::value::stack)): trees nest as deep as templates write them (the parser builds left-deep
     /// chains of operators, filters and attributes in a loop), and visitors and extensions build trees too.
     fn drop(&mut self) {
         if !self.kind.is_leaf() && !crate::stack::has_room() {

@@ -4,7 +4,7 @@ templates rendered by a plain Twig 3.31.1 environment (autoescape off) with thei
 deprecations and PHP diagnostics.
 
 Values are shown with `json_encode(1024)` (JSON_PRESERVE_ZERO_FRACTION); the Rust harness gives `json_encode` a
-runtime calling `twig_value::builtins::format::json_encode`, so the vectors do not depend on the string group.
+runtime calling `value::builtins::format::json_encode`, so the vectors do not depend on the string group.
 Object cases build their values in `data_php` with the PHP classes below; tests/callables_arrays.rs has the same
 classes in Rust and builds every object from the case's `objects` specs.
 

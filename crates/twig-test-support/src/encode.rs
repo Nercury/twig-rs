@@ -1,4 +1,4 @@
-//! `twig_value::Value` → typed tree: a port of `TwigOracle\typed()` (research/php-oracle/lib.php)
+//! `twig::value::Value` → typed tree: a port of `TwigOracle\typed()` (research/php-oracle/lib.php)
 //! plus the extras of `fixture_data.gen.php`, evaluated on the Rust objects.
 //!
 //! Encoding a converted value and comparing the result with the source tree checks that the Rust
@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use twig_value::object::{ArrayIterator, ArrayObject, ObjectRef, PropertyPurpose, StdClass};
-use twig_value::{Array, ArrayKey, Collect, Diagnostics, Value};
+use twig::value::object::{ArrayIterator, ArrayObject, ObjectRef, PropertyPurpose, StdClass};
+use twig::value::{Array, ArrayKey, Collect, Diagnostics, Value};
 
 use crate::classes::simplexml::SimpleXmlElement;
 use crate::classes::spl::{CallbackFilterIterator, SplObjectStorage};
@@ -120,7 +120,7 @@ impl<'h> Encoder<'h> {
                 value: o.enum_case_value().map(|v| self.value(v, depth + 1)),
             }));
         }
-        if o.downcast_ref::<twig_value::object::Closure>().is_some() {
+        if o.downcast_ref::<twig::value::object::Closure>().is_some() {
             return TypedNode::Closure {
                 class: class_name,
                 id,
@@ -177,7 +177,7 @@ impl<'h> Encoder<'h> {
                 props
                     .into_iter()
                     .map(|(name, v)| Item {
-                        key: match twig_value::key::handle_numeric_str(name.as_bytes()) {
+                        key: match twig::value::key::handle_numeric_str(name.as_bytes()) {
                             Some(i) => Key::Int(i),
                             None => Key::Str(name),
                         },
@@ -284,13 +284,13 @@ impl<'h> Encoder<'h> {
 /// iterator whether its key is among them; the inner iterator is rewound afterwards.
 fn accepts(cfi: &ObjectRef, inner: Option<&ObjectRef>, diag: &mut dyn Diagnostics) -> Vec<bool> {
     let mut accepted = Vec::new();
-    let _ = twig_value::object::traverse(cfi, true, diag, |k, _v, _d| {
+    let _ = twig::value::object::traverse(cfi, true, diag, |k, _v, _d| {
         accepted.push(k);
         Ok(true)
     });
     let mut out = Vec::new();
     if let Some(inner) = inner {
-        let _ = twig_value::object::traverse(inner, true, diag, |k, _v, _d| {
+        let _ = twig::value::object::traverse(inner, true, diag, |k, _v, _d| {
             out.push(accepted.contains(&k));
             Ok(true)
         });

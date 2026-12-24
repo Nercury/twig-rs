@@ -527,79 +527,29 @@ checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
 name = "twig"
 version = "0.2.0"
 dependencies = [
+ "cc",
+ "corosensei",
  "criterion",
  "foldhash",
+ "indexmap",
  "libtest-mimic",
  "memchr",
  "regex",
  "regex-syntax",
  "serde",
  "serde_json",
- "twig-date",
- "twig-pcre",
+ "triomphe",
  "twig-test-support",
- "twig-unicode",
- "twig-value",
-]
-
-[[package]]
-name = "twig-date"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
- "twig-timelib",
- "twig-value",
-]
-
-[[package]]
-name = "twig-pcre"
-version = "0.2.0"
-dependencies = [
- "cc",
- "corosensei",
- "serde",
- "serde_json",
- "twig-value",
+ "xxhash-rust",
 ]
 
 [[package]]
 name = "twig-test-support"
-version = "0.2.0"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
- "twig-value",
-]
-
-[[package]]
-name = "twig-timelib"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "twig-unicode"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "twig-value"
-version = "0.2.0"
-dependencies = [
- "corosensei",
- "foldhash",
- "indexmap",
- "memchr",
- "serde",
- "serde_json",
- "triomphe",
- "xxhash-rust",
+ "twig",
 ]
 
 [[package]]

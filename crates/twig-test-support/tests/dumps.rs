@@ -9,7 +9,7 @@
 //!     php /t/fixture_data.gen.php > fixture_data.json
 //! ```
 //!
-//! The converted values are dumped with `twig-value`'s ports. Object handles (`#N`) are mapped
+//! The converted values are dumped with `twig::value`'s ports. Object handles (`#N`) are mapped
 //! through the conversion's identities: a Rust object prints the PHP id of the object it was
 //! converted from, so shared objects and cycles are checked too; temporary objects created while
 //! dumping (SimpleXML children) print as `#?` on both sides. Values containing stand-ins for
@@ -20,9 +20,9 @@ mod support;
 use std::collections::{BTreeSet, HashMap};
 
 use support::{DumpKey, StubFactory, contains_opaque_stub, data_file, php_diag, rust_diag};
+use twig::value::{Collect, PhpString, Value, dump};
 use twig_test_support::convert::Session;
 use twig_test_support::json::field_bytes;
-use twig_value::{Collect, PhpString, Value, dump};
 
 /// Rewrites the `)#N (` handles of a `var_dump()`.
 fn map_handles(out: &[u8], map: &dyn Fn(u64) -> Option<i64>) -> Vec<u8> {
@@ -95,7 +95,7 @@ fn dumps_match_php() {
                  expected: &Option<String>,
                  expected_b64: &Option<String>,
                  expected_diag: &Option<Vec<Vec<String>>>,
-                 run: &dyn Fn(&Value, &mut Collect) -> twig_value::PhpResult<PhpString>,
+                 run: &dyn Fn(&Value, &mut Collect) -> twig::value::PhpResult<PhpString>,
                  handles: bool| {
                     let Some(expected) = expected else {
                         failures.push(format!("{what}[{key:?}] {name}: PHP failed"));

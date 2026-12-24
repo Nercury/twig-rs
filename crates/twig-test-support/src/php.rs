@@ -1,9 +1,9 @@
-//! Small pieces of the PHP engine the class ports need and `twig-value` does not expose.
+//! Small pieces of the PHP engine the class ports need and `twig::value` does not expose.
 
-use twig_value::numeric;
-use twig_value::object::{CallArgs, FunctionKind, Param};
-use twig_value::param::{self, DeclaredType, TypeMask};
-use twig_value::{Array, Diagnostics, Number, PhpError, PhpResult, PhpString, Value, types};
+use twig::value::numeric;
+use twig::value::object::{CallArgs, FunctionKind, Param};
+use twig::value::param::{self, DeclaredType, TypeMask};
+use twig::value::{Array, Diagnostics, Number, PhpError, PhpResult, PhpString, Value, types};
 
 /// Binds the arguments of a userland method (`FunctionKind::User`: extra positional arguments are
 /// ignored, unknown named arguments throw).
@@ -63,7 +63,7 @@ pub(crate) fn increment(v: &Value, diag: &mut dyn Diagnostics) -> PhpResult<Valu
         }
         Value::Object(o) => {
             // No do_operation handler on the ported classes; cast_object(_IS_NUMBER) next.
-            if let Some(n) = o.cast(twig_value::object::CastTarget::Number, diag)?
+            if let Some(n) = o.cast(twig::value::object::CastTarget::Number, diag)?
                 && matches!(n, Value::Int(_) | Value::Float(_))
             {
                 return increment(&n, diag);
@@ -215,7 +215,7 @@ pub(crate) fn php_basename(s: &[u8], suffix: Option<&[u8]>) -> PhpString {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use twig_value::Collect;
+    use twig::value::Collect;
 
     #[test]
     fn increments() {

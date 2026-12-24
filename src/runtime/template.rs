@@ -2,12 +2,12 @@
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 
-use twig_value::object::{
+use crate::value::object::{
     CallArgs, ClassBuilder, ClassRef, FunctionKind, MethodParams, Object, ObjectRef, Param,
     PropertyInfo, PropertyStore, Visibility,
 };
-use twig_value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg, verify_user_return};
-use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
+use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg, verify_user_return};
+use crate::value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value, convert};
 
 use super::composition;
 use super::environment::{ClassId, Environment};
@@ -388,7 +388,7 @@ pub(crate) fn yield_template(
 /// A template ready to render: what `Environment::load()` returns. Twig: `Twig\TemplateWrapper`
 /// (TWIG/src/TemplateWrapper.php).
 ///
-/// The context is a PHP array ([`twig_value::Array`]) whose keys are the template variable names; the methods take
+/// The context is a PHP array ([`crate::value::Array`]) whose keys are the template variable names; the methods take
 /// anything that converts into one: [`context!`](crate::context), a `BTreeMap`, a `HashMap`, an `IndexMap` or an
 /// array of key-value pairs.
 ///
@@ -781,7 +781,7 @@ impl TemplateWrapper {
 /// `$this->env->mergeGlobals($context)` (`$context + $this->getGlobals()`, the block methods of `TemplateWrapper`), with
 /// the render's globals.
 fn merge_globals(state: &mut VmState, context: Array) -> Array {
-    twig_value::ops::array_union(&context, &state.globals())
+    crate::value::ops::array_union(&context, &state.globals())
 }
 
 static WRAPPER_CLASS: LazyLock<ClassRef> = LazyLock::new(|| {
@@ -912,7 +912,7 @@ impl SourceObject {
         };
         let path = if super::environment::has_lazy_path(source) {
             Value::Object(ObjectRef::new(SourcePathClosure {
-                class: twig_value::object::builtin::closure(),
+                class: crate::value::object::builtin::closure(),
                 template: Arc::clone(template),
             }))
         } else {
@@ -1059,7 +1059,10 @@ impl Object for SourceObject {
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
         let Some(params) = source_params(method) else {
-            return Err(twig_value::object::undefined_method(&SOURCE_CLASS, method));
+            return Err(crate::value::object::undefined_method(
+                &SOURCE_CLASS,
+                method,
+            ));
         };
         let declared = SOURCE_CLASS
             .method(method)
@@ -1109,7 +1112,10 @@ impl Object for SourceObject {
                 };
                 Ok(Value::Object(SourceObject::create(code, name, next())))
             }
-            _ => Err(twig_value::object::undefined_method(&SOURCE_CLASS, method)),
+            _ => Err(crate::value::object::undefined_method(
+                &SOURCE_CLASS,
+                method,
+            )),
         }
     }
 }
@@ -1299,7 +1305,7 @@ impl Object for WrapperObject {
             }
             "isownedby" | "unwrap" | "display" | "displayblock" | "stream" | "streamblock"
             | "__construct" => Err(PhpError::new(
-                twig_value::ThrowableClass::LogicException,
+                crate::value::ThrowableClass::LogicException,
                 format!(
                     "Calling Twig\\TemplateWrapper::{}() from a template is not supported by twig-rs.",
                     WRAPPER_CLASS
@@ -1307,7 +1313,10 @@ impl Object for WrapperObject {
                         .map_or(method, |m| m.name.as_ref())
                 ),
             )),
-            _ => Err(twig_value::object::undefined_method(&WRAPPER_CLASS, method)),
+            _ => Err(crate::value::object::undefined_method(
+                &WRAPPER_CLASS,
+                method,
+            )),
         }
     }
 }

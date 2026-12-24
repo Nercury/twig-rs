@@ -27,14 +27,14 @@
 //! Strings are decoded to bytes ([`PhpString`]) while parsing: the `v_b64` copy wins over the lossy
 //! `v` text. Floats are parsed exactly: the `bits` pattern when present (it must agree with `v`),
 //! otherwise `v`, which must be the `var_export()` text of the parsed value (checked with
-//! [`twig_value::float::format_var_export`], so a non-canonical text is rejected rather than
+//! [`twig::value::float::format_var_export`], so a non-canonical text is rejected rather than
 //! silently rounded).
 
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
-use twig_value::PhpString;
+use twig::value::PhpString;
 
 use crate::json::{ErrorInfo, decode_base64};
 
@@ -436,7 +436,7 @@ pub(crate) fn parse_float(text: &str, bits: Option<&str>) -> Result<f64, String>
             let d: f64 = text
                 .parse()
                 .map_err(|_| format!("invalid float text {text:?}"))?;
-            if !d.is_finite() || twig_value::float::format_var_export(d) != text {
+            if !d.is_finite() || twig::value::float::format_var_export(d) != text {
                 return Err(format!(
                     "float text {text:?} is not the var_export() form of a double"
                 ));

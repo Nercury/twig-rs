@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use twig_value::object::{CallArgs, Closure};
-use twig_value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value};
+use crate::value::object::{CallArgs, Closure};
+use crate::value::{Array, ArrayKey, Diagnostics, PhpError, PhpResult, PhpString, Value};
 
 use super::exception::Exception;
 use super::frame::Frame;
