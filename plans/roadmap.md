@@ -155,8 +155,8 @@ Plan: [product.md](product.md). Remaining:
   - A template developed on twig-rs need not run on PHP: accepting what PHP rejects is a fine simplification.
 
   Done: `twig-iconv` deleted; `matches` on the `regex` crate, with which the default build needs no C compiler; UTF-8 the
-  only charset of the default build; the fuzzer retired; the debug build of the date scanner (66 s to 6 s, wrapping
-  operations in the generated code).
+  only charset of the default build; the fuzzer retired; the build of the date scanner (its state machine
+  is tables: debug 66 s to 4 s, optimised 40 s to 3 s).
 
   Order of the rest:
   1. one package: `twig-value`, `twig-unicode`, `twig-timelib`, `twig-date` and `twig-pcre` become modules of `twig`.

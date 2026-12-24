@@ -8,8 +8,8 @@
 #
 # Steps: tools/gen_scanner_re.py / tools/gen_iso_scanner_re.py assemble scanner.re (verbatim upstream
 # definitions + Rust actions from tools/scanner_rules.re.rs / tools/iso_scanner_rules.re.rs), then re2rust -b
-# (bit vectors, as timelib's committed C scanners use) writes scanner.rs. All files are committed; building the
-# crate does not need re2c.
+# (bit vectors, as timelib's committed C scanners use) writes the state machine as code and tools/scanner_tables.py
+# turns that into tables, scanner.rs. All files are committed; building the crate does not need re2c.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB="${1:?path to PHPSRC/ext/date/lib}"
@@ -23,6 +23,8 @@ python -I "$HERE/tools/gen_scanner_re.py" "$LIB/parse_date.re" "$HERE/src/parse_
 python -I "$HERE/tools/gen_iso_scanner_re.py" "$LIB/parse_iso_intervals.re" "$HERE/src/parse_iso_intervals/scanner.re"
 for dir in parse_date parse_iso_intervals; do
     MSYS_NO_PATHCONV=1 docker run --rm -v "$HERE/src/$dir:/w" "$IMAGE" \
-        sh -c 're2rust -b --no-generation-date -W -o /w/scanner.rs /w/scanner.re'
+        sh -c 're2rust -b --no-generation-date -W -o /w/scanner.tmp /w/scanner.re'
+    python -I "$HERE/tools/scanner_tables.py" "$HERE/src/$dir/scanner.tmp" "$HERE/src/$dir/scanner.rs"
+    rm "$HERE/src/$dir/scanner.tmp"
     echo "wrote $HERE/src/$dir/scanner.rs"
 done

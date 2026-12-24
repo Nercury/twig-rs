@@ -345,8 +345,9 @@ These are product decisions, not clean-ups: a template that uses one changes out
   optimises dependencies in its dev profile pays 452 s for the unit today, 333 s of it in LLVM, and 74.5 s after. A
   profile override in this workspace would not reach hosts. `research/timelib-port/README.md` said dependants were
   unaffected, which is wrong in debug.
-- **Release builds do not gain from that.** LLVM spends about a minute on `scan()` at every optimisation level
-  tried, and PCRE2's build script followed by `twig` is on the critical path.
+- **Release builds do not gain from that.** (Fixed on 2026-12-24: the scanner's state machine is tables now, and an
+  optimised build of `twig-timelib` went from 40 s to 3 s.) LLVM spends about a minute on `scan()` at every
+  optimisation level tried, and PCRE2's build script followed by `twig` is on the critical path.
 - **PCRE2's C** costs 15 to 45 s of CPU and, with the scanner fixed, about 19 s of a debug build's wall time, of
   which `cc`'s `parallel` feature returns 12 (37.8 s for a clean debug build). `pcre2_match.c`, the interpreter, is
   half of it; the JIT unit about 5 s in release and 12 s in debug.

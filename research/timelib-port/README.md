@@ -102,8 +102,12 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
     `#define YYFILL(n) return EOI;`), `re2c:unsafe = 0` (bounds-checked indexing, no `unsafe`), and
     `/*!max:re2c*/` emitting `YYMAXFILL`. The input is padded with `YYMAXFILL` NUL bytes exactly like
     `timelib_strtotime()` pads it, so the fill/EOI behaviour near the end of the input is the C behaviour.
-- Generation: `re2rust -b --no-generation-date -W -o scanner.rs scanner.re` (`-b` = bit vectors, as the committed C
+- Generation: `re2rust -b --no-generation-date -W -o scanner.tmp scanner.re` (`-b` = bit vectors, as the committed C
   scanners were generated); script `crates/twig-timelib/tools/regen_scanner.sh <PHPSRC>/ext/date/lib`.
+- re2rust writes the automaton as code, one `loop`/`match` with an arm for each state (Rust has no `goto`): 53,694
+  lines in one function for `parse_date.re`. `tools/scanner_tables.py` (since 2026-12-24) evaluates each arm for every
+  byte and writes the transitions as tables with a loop of 20 lines, keeping the actions as they are; it reads its tables
+  back and compares them with the arms for every state and byte, and stops at any code it does not know.
 - The same procedure was then applied to `parse_iso_intervals.re` (`tools/gen_iso_scanner_re.py`,
   `tools/iso_scanner_rules.re.rs`).
 
@@ -113,10 +117,11 @@ on glibc (every name in `timezonemap.h` has at most 4 bytes, so any value above 
 |---|---|
 | re2rust accepts the verbatim definitions and rules | yes, for both files, no warnings with `-W` |
 | `YYMAXFILL` | 36 (`parse_date`) and 20 (`parse_iso_intervals`), identical to the committed re2c 1.0.3 C scanners and to re2c 4.1's C output |
-| Generated code | `src/parse_date/scanner.rs`: 53,694 lines, 1.93 MB; `src/parse_iso_intervals/scanner.rs`: 1,555 lines. One `loop`/`match` state machine each (Rust has no `goto`), safe Rust, only `panic!("internal lexer error")` in the unreachable default state |
+| Generated code | `src/parse_date/scanner.rs`: 2,560 lines, 1,291 states and 50 actions, 68 KB of tables; `src/parse_iso_intervals/scanner.rs`: 260 lines, 74 states and 7 actions, 3 KB. Safe Rust, `unreachable!` only in the default arm of the actions |
 | Reproducible | re-running `tools/regen_scanner.sh` reproduces both committed `scanner.re`/`scanner.rs` byte for byte |
 | Compiles | yes, stable Rust 1.100, edition 2024, no `unsafe`, clippy clean (the generated functions carry `allow`s; `#[rustfmt::skip]` keeps them byte-identical to the generator output) |
-| Build cost (this machine, crate only, clean) | debug 68 s, release 46 s, nearly all of it the one 53k-line function. In debug the cost is its 5,895 overflow-checked cursor operations (about 10 s with wrapping ones, [pure-rust.md](../pure-rust.md) §4), and `twig-date` and `twig` wait for the crate's metadata; in release it is LLVM's time on the function. Incremental builds are unaffected |
+| Build cost (this machine, crate only, clean) | debug 3.9 s, optimised 2.7 s. With the state machine as code: debug 68 s, 6 s after its cursor operations became wrapping ones ([pure-rust.md](../pure-rust.md) §4); optimised 40 s, nearly all of it LLVM on the one function |
+| Speed of `strtotime()` | equal within the noise on eight inputs (20 ns for `@1700000000`, 650 ns for an ISO 8601 date) |
 | re2c version drift (C vs C) | re2c 4.1's C output of the unchanged `parse_date.re` and the committed re2c 1.0.3 `parse_date.c`, each linked into the C harness, give byte-identical dumps on 2,332,327 lines of the differential corpus (§4.2) |
 | Rust scanner vs C timelib | byte-identical dumps on every differential input (§4.2) |
 
@@ -278,7 +283,7 @@ those wrappers must use.
 | `harness/coverage.sh` | gcov build and run of the C side |
 | `tools/gen_corpus.py` | corpus generator (22 modes, fixed seeds) |
 | `tools/compare_outputs.py`, `tools/gcov_summary.py` | comparison and coverage summaries |
-| `crates/twig-timelib/tools/regen_scanner.sh` | regenerates both scanners (`gen_scanner_re.py` + `scanner_rules.re.rs`, `gen_iso_scanner_re.py` + `iso_scanner_rules.re.rs`) |
+| `crates/twig-timelib/tools/regen_scanner.sh` | regenerates both scanners (`gen_scanner_re.py` + `scanner_rules.re.rs`, `gen_iso_scanner_re.py` + `iso_scanner_rules.re.rs`, `scanner_tables.py`) |
 | `crates/twig-timelib/tools/gen_tzdb.py`, `gen_abbr.py` | zone database and abbreviation table conversion |
 | `crates/twig-timelib/tests/vectors/regen.sh` | regenerates the oracle vectors (`*.gen.php`) |
 | `crates/twig-timelib/examples/timelib_dump.rs` | Rust side of the differential test |
