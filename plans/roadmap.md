@@ -143,26 +143,24 @@ Plan: [product.md](product.md). Remaining:
     legacy charset run in that mode; one test binary can run both.
   - `stacker`, which needs the C toolchain too (`psm` is assembled by it), is replaced in every build: the stack
     segments come from `corosensei` (stack switching in inline assembly), and `true-twig` has no stack component
-    ([stack.md](../research/stack.md), "Segments without a C compiler"). Open from it: the targets `corosensei` cannot
-    switch stacks on (Windows on ARM, wasm32, PowerPC, s390x, MIPS) have no bound on recursion; they need one that does
-    not switch stacks (counters, §2.2) before they are supported.
+    ([stack.md](../research/stack.md), "Segments without a C compiler").
   - Not planned: a vendored pure-Rust PCRE2 port (39,000 lines to own).
 
   Owner's decisions of 2026-12-23:
   - The sub-crates are internal and are not published: they are modules of `twig` since 2026-12-24.
-  - Targets without stack switching get their bound on recursion from counters (step 1).
+  - Targets without stack switching get their bound on recursion from counters (done).
   - Differential fuzzing ends. A dropped emulation no longer costs a diff rule, only the vectors it changes.
   - A template developed on twig-rs need not run on PHP: accepting what PHP rejects is a fine simplification.
 
   Done: `twig-iconv` deleted; `matches` on the `regex` crate, with which the default build needs no C compiler; UTF-8 the
   only charset of the default build; the fuzzer retired; the build of the date scanner (its state machine
-  is tables: debug 66 s to 4 s, optimised 40 s to 3 s); one package, whose modules the five sub-crates became.
+  is tables: debug 66 s to 4 s, optimised 40 s to 3 s); one package, whose modules the five sub-crates
+  became; recursion ends with an error where the stack cannot grow.
 
   Order of the rest:
-  1. the counters (research/pure-rust.md §2.2): 83 check sites in 33 files, of which 37 can return an error;
-  2. delete the code nothing reaches (§3.1, about 5,000 lines): take the `allow(dead_code)` off the modules in
-     `src/lib.rs`, and the compiler lists it for the private ones;
-  3. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the vector edits it needs (§3.6) are worth it.
+  1. delete the code nothing reaches (research/pure-rust.md §3.1, about 5,000 lines): take the `allow(dead_code)` off
+     the modules in `src/lib.rs`, and the compiler lists it for the private ones;
+  2. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the vector edits it needs (§3.6) are worth it.
 
   The defects the investigation found are under "Remaining work" in [engine.md](engine.md).
 - Performance: after two profiling passes (final numbers of 2026-11-27 in `research/benchmarks/README.md`) rendering

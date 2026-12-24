@@ -5,6 +5,7 @@ use std::thread;
 
 use twig::internals::pcre::pcre2::{Code, MatchData, compile_options};
 use twig::internals::pcre::{Pcre, PregError, matches};
+use twig::value::stack::GROWS;
 
 #[test]
 fn per_thread_state_matches_concurrently() {
@@ -73,6 +74,9 @@ const STACK: usize = 512 * 1024;
 
 #[test]
 fn deepest_nesting_compiles_on_any_stack() {
+    if !GROWS {
+        return; // the limit is lower there, and the thread has to have what the engine expects
+    }
     // with less than 512 KiB left, pcre2_compile() and pcre2_jit_compile() run on a heap-allocated segment
     let result = thread::Builder::new()
         .stack_size(128 * 1024)
@@ -89,15 +93,17 @@ fn deepest_nesting_compiles_on_any_stack() {
 
 #[test]
 fn deepest_nesting_compiles_on_a_small_stack() {
+    // where the stack cannot grow the limit is lower, within the red zone
+    let limit = if GROWS { 250 } else { 100 };
     // PARENS_NEST_LIMIT 250 bounds the recursion of pcre2_compile() and pcre2_jit_compile(), so the
     // deepest valid pattern needs a bounded amount of stack.
     let result = thread::Builder::new()
-        .stack_size(STACK)
-        .spawn(|| {
+        .stack_size(if GROWS { STACK } else { 256 * 1024 })
+        .spawn(move || {
             let mut pcre = Pcre::new();
-            let pattern = format!("/{}a{}/", "(".repeat(250), ")".repeat(250));
+            let pattern = format!("/{}a{}/", "(".repeat(limit), ")".repeat(limit));
             let ok = pcre.preg_match(pattern.as_bytes(), b"a", &mut |_| {});
-            let pattern = format!("/{}a{}/", "(".repeat(251), ")".repeat(251));
+            let pattern = format!("/{}a{}/", "(".repeat(limit + 1), ")".repeat(limit + 1));
             let mut warnings = Vec::new();
             let too_deep = pcre.preg_match(pattern.as_bytes(), b"a", &mut |d| {
                 warnings.push(d.to_string())
@@ -111,9 +117,9 @@ fn deepest_nesting_compiles_on_a_small_stack() {
     assert_eq!(result.1, None);
     assert_eq!(
         result.2,
-        vec![
-            "preg_match(): Compilation failed: parentheses are too deeply nested at offset 251"
-                .to_owned()
-        ]
+        vec![format!(
+            "preg_match(): Compilation failed: parentheses are too deeply nested at offset {}",
+            limit + 1
+        )]
     );
 }

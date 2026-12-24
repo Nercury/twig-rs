@@ -36,6 +36,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::value::object::ObjectRef;
 use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::stack::{self, StackLimit};
 use crate::value::{
     Array, Diagnostics, Ignore, PhpError, PhpString, ThrowableClass, Value, convert,
 };
@@ -725,14 +726,26 @@ impl SecurityChecker {
 
     /// Whether templates (of `source`) run sandboxed: globally, after `set_sandboxed(true)`, inside a template's
     /// sandbox toggle, or by the (deprecated) source policy. Twig: `isSandboxed(?Source $source = null)`.
+    ///
+    /// `true` when the source policy cannot tell because the stack ends ([`stack`], on targets
+    /// where it cannot grow): it often looks at the path of the source, which the loader is asked for.
     pub fn is_sandboxed(&self, source: Option<&Source>) -> bool {
-        self.sandboxed_globally
+        self.decide(source).unwrap_or(true)
+    }
+
+    /// [`is_sandboxed`](Self::is_sandboxed), or the error when that is not known. A check that would otherwise let
+    /// something pass, or refuse it with a reason that is not true, asks this way.
+    fn decide(&self, source: Option<&Source>) -> std::result::Result<bool, StackLimit> {
+        if self.sandboxed_globally
             || self.sandboxed.load(Ordering::Acquire)
             || self.template_sandboxed()
-            || match (source, &self.source_policy) {
-                (Some(source), Some(policy)) => policy.enable_sandbox(source),
-                _ => false,
-            }
+        {
+            return Ok(true);
+        }
+        match (source, &self.source_policy) {
+            (Some(source), Some(policy)) => stack::checked(|| policy.enable_sandbox(source)),
+            _ => Ok(false),
+        }
     }
 
     /// Whether the extension was created sandboxed. Twig: `isSandboxedGlobally()`.
@@ -767,7 +780,7 @@ impl SecurityChecker {
         source: Option<&Source>,
         deprecations: &mut dyn DeprecationSink,
     ) -> Result<()> {
-        if !self.is_sandboxed(source) {
+        if !self.decide(source)? {
             return Ok(());
         }
         self.security_policy()
@@ -797,7 +810,7 @@ impl SecurityChecker {
         line: i64,
         source: Option<&Source>,
     ) -> Result<()> {
-        if !self.is_sandboxed(source) {
+        if !self.decide(source)? {
             return Ok(());
         }
         self.security_policy()
@@ -829,7 +842,7 @@ impl SecurityChecker {
         source: Option<&Source>,
         diagnostics: &mut dyn Diagnostics,
     ) -> Result<()> {
-        if !self.is_sandboxed(source) {
+        if !self.decide(source)? {
             return Ok(());
         }
         self.security_policy()
@@ -874,7 +887,10 @@ impl SecurityChecker {
         line: i64,
         source: &Source,
     ) -> std::result::Result<(), Violation> {
-        if !self.is_sandboxed(Some(source)) {
+        if !self
+            .decide(Some(source))
+            .map_err(|limit| Violation::Other(limit.into()))?
+        {
             return Ok(());
         }
         self.method_check(object, method, line, source)
@@ -913,7 +929,10 @@ impl SecurityChecker {
         source: &Source,
         diagnostics: &mut dyn Diagnostics,
     ) -> std::result::Result<(), Violation> {
-        if !self.is_sandboxed(Some(source)) {
+        if !self
+            .decide(Some(source))
+            .map_err(|limit| Violation::Other(limit.into()))?
+        {
             return Ok(());
         }
         match self
@@ -953,7 +972,7 @@ impl SecurityChecker {
                 self.ensure_array(state, array, line, source, &mut Seen::default())?;
                 Ok(value)
             }
-            _ if !self.is_sandboxed(Some(source)) => Ok(value),
+            _ if !self.decide(Some(source))? => Ok(value),
             Value::Object(object) => {
                 let materialised =
                     self.ensure_object(state, object, line, source, &mut Seen::default())?;
@@ -1011,7 +1030,7 @@ impl SecurityChecker {
                 self.ensure_array(state, array, line, source, seen)?;
                 Ok(None)
             }
-            _ if !self.is_sandboxed(Some(source)) => Ok(None),
+            _ if !self.decide(Some(source))? => Ok(None),
             Value::Object(object) => self.ensure_object(state, object, line, source, seen),
             _ => Ok(None),
         }
@@ -1044,7 +1063,7 @@ impl SecurityChecker {
                     while iter.valid(state)? {
                         let element = iter.current(state)?;
                         // an element nests the walk (host objects nest to any depth)
-                        crate::value::stack::ensure_sufficient_stack(|| {
+                        crate::value::stack::try_sufficient_stack(|| {
                             self.do_ensure(state, &element, line, source, seen)
                         })?;
                         iter.next(state)?;
@@ -1081,11 +1100,11 @@ impl SecurityChecker {
             }
             // a nested array or object nests the walk: arrays nest as deep as a template or the host builds them
             match element {
-                Value::Array(nested) => crate::value::stack::ensure_sufficient_stack(|| {
+                Value::Array(nested) => crate::value::stack::try_sufficient_stack(|| {
                     self.ensure_array(state, nested, line, source, seen)
                 })?,
                 Value::Object(_) => {
-                    crate::value::stack::ensure_sufficient_stack(|| {
+                    crate::value::stack::try_sufficient_stack(|| {
                         self.do_ensure(state, element, line, source, seen)
                     })?;
                 }
@@ -1174,7 +1193,7 @@ pub(crate) fn ensure_security_checked(
         return Ok(());
     };
     let source = template.source();
-    if !checker.is_sandboxed(Some(source)) {
+    if !checker.decide(Some(source))? {
         return Ok(());
     }
     check_security(&state.env, &checker, template.program(), lists, source)
@@ -1237,7 +1256,7 @@ pub(crate) fn ensure_traits_allowed(env: &Environment, program: &Program) -> Res
         return Ok(());
     };
     let source = program.source();
-    if !checker.is_sandboxed(Some(source)) {
+    if !checker.decide(Some(source))? {
         return Ok(());
     }
     let use_tag: &[u8] = b"use";
@@ -1424,9 +1443,10 @@ impl Sandbox {
     /// # Errors
     ///
     /// `LogicException`s: `The sandbox requires a strict security policy, call "setStrict(true)" on a dedicated policy
-    /// for this sandbox.` for a non-strict [`SecurityPolicy`]; `The environment passed to "Twig\Sandbox\Sandbox" must be
-    /// dedicated to it: pass a freshly built environment that has no "Twig\Extension\SandboxExtension" registered and
-    /// has not been used yet.` when the extension cannot be registered (the registration error is the previous one).
+    /// for this sandbox.` for a non-strict [`SecurityPolicy`]; `The environment passed to "Twig\Sandbox\Sandbox" must
+    /// be dedicated to it: pass a freshly built environment that has no "Twig\Extension\SandboxExtension" registered
+    /// and has not been used yet.` when the extension cannot be registered (the registration error is the previous
+    /// one).
     pub fn new(env: Environment, policy: Arc<dyn SecurityPolicyInterface>) -> Result<Sandbox> {
         if let Some(policy) = policy.as_any().downcast_ref::<SecurityPolicy>()
             && !policy.is_strict()

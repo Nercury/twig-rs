@@ -56,9 +56,10 @@ impl Closure {
         &self.name
     }
 
-    /// Calls the function.
+    /// Calls the function, inside of a render with [stack growth](crate::value::stack): closures call each other.
+    /// (Called by the host itself, it runs on the stack of the caller.)
     pub fn invoke(&self, args: CallArgs, diag: &mut dyn Diagnostics) -> PhpResult<Value> {
-        (self.func)(args, diag)
+        crate::value::stack::call_host(|| (self.func)(args, diag))
     }
 
     /// Whether both closures wrap the same function allocation.

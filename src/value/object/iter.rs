@@ -101,7 +101,7 @@ pub(crate) fn std_get_iterator(
         return match &it {
             Value::Object(o) if !ObjectRef::ptr_eq(o, this) && o.instance_of("Traversable") => {
                 // aggregates return aggregates, as many as the host chains up
-                match crate::value::stack::ensure_sufficient_stack(|| o.get_iterator(diag))? {
+                match crate::value::stack::try_sufficient_stack(|| o.get_iterator(diag))? {
                     Some(iter) => Ok(Some(iter)),
                     None => Err(bad()),
                 }

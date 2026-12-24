@@ -7,6 +7,7 @@ use std::sync::Arc;
 use twig::loader::ArrayLoader;
 use twig::runtime::{Environment, EnvironmentOptions, RegexEngine, RegexError, RustRegex};
 use twig::value::Array;
+use twig::value::stack::GROWS;
 use twig::{ErrorKind, context};
 
 fn run(engine: &dyn RegexEngine, pattern: &str, subject: &str) -> Result<bool, RegexError> {
@@ -224,23 +225,25 @@ fn errors() {
     }
 }
 
-/// Groups nest up to a limit whose compilation fits the stack the engine makes sure of, on any thread.
+/// Groups nest up to a limit whose compilation fits the stack the engine makes sure of, on any thread: a lower one
+/// where the stack cannot grow, on a thread that has what the engine expects.
 #[test]
 fn nesting_is_bounded() {
     std::thread::Builder::new()
-        .stack_size(128 * 1024)
+        .stack_size(if GROWS { 128 * 1024 } else { 1 << 20 })
         .spawn(|| {
+            let limit = if GROWS { 64 } else { 20 };
             let engine = RustRegex::new();
             let nested = |depth: usize, open: &str, close: &str| {
                 format!("/{}a{}/iu", open.repeat(depth), close.repeat(depth))
             };
             // the ways to nest that take the most stack, as deep as the limit lets them
             for (open, close, depth) in [
-                ("(", ")", 64),
-                ("(", ")*", 32),
-                ("(", ")+?", 32),
-                ("(?:", ")*", 32),
-                ("(b|", "d)*", 16),
+                ("(", ")", limit),
+                ("(", ")*", limit / 2),
+                ("(", ")+?", limit / 2),
+                ("(?:", ")*", limit / 2),
+                ("(b|", "d)*", limit / 4),
             ] {
                 let pattern = nested(depth, open, close);
                 assert_eq!(run(&engine, &pattern, "a"), Ok(true), "{pattern}");
@@ -248,11 +251,10 @@ fn nesting_is_bounded() {
                 assert!(engine.check(deeper.as_bytes()).is_err(), "{deeper}");
             }
             assert_eq!(
-                engine.check(nested(65, "(", ")").as_bytes()),
-                Err(
-                    "Compilation failed: exceed the maximum number of nested parentheses/brackets (64) at offset 64"
-                        .to_owned()
-                )
+                engine.check(nested(limit + 1, "(", ")").as_bytes()),
+                Err(format!(
+                    "Compilation failed: exceed the maximum number of nested parentheses/brackets ({limit}) at offset {limit}"
+                ))
             );
         })
         .unwrap()

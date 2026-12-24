@@ -1,14 +1,15 @@
 //! The regex engine behind the `matches` operator.
 //!
 //! An environment holds one ([`EnvironmentOptions::regex_engine`](super::EnvironmentOptions::regex_engine)):
-//! [`RustRegex`], the syntax of the `regex` crate, by default, or with the `true-twig` feature `PcreRegex`, the PCRE2 of
-//! PHP. The parser asks it to check constant patterns, the operator to match.
+//! [`RustRegex`], the syntax of the `regex` crate, by default, or with the `true-twig` feature `PcreRegex`, the PCRE2
+//! of PHP. The parser asks it to check constant patterns, the operator to match.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::value::builtins::string::split_regex;
+use crate::value::stack;
 use regex::bytes::{Regex, RegexBuilder};
 
 /// What compiles and runs the patterns of `matches`: PHP's `preg_match()` without captures.
@@ -70,7 +71,8 @@ pub(crate) const BAD_UTF8: &str = "Malformed UTF-8 characters, possibly incorrec
 /// | `D`, `S`, `X`, `n`, `J` | accepted and without effect: `$` is the end of the subject only, and the others change nothing this engine's answer depends on |
 /// | `r` | refused |
 ///
-/// What a pattern written for PHP has to change is on the guide's [porting page](crate::guide::porting_templates#regular-expressions).
+/// What a pattern written for PHP has to change is on the guide's [porting
+/// page](crate::guide::porting_templates#regular-expressions).
 ///
 /// Compiled patterns are kept, up to [`RustRegex::CACHE_SIZE`] of them.
 #[derive(Default)]
@@ -110,15 +112,27 @@ const LARGE_WEIGHT: usize = 10;
 
 /// How deep a pattern can nest: every group, repetition, alternation and class inside of another counts. The crate
 /// compiles a pattern recursively and would allow 250 levels.
-const NEST_LIMIT: u32 = 64;
+const NEST_LIMIT: u32 = if stack::GROWS { 64 } else { 20 };
 
-/// The stack a pattern is compiled with. [`NEST_LIMIT`] levels took up to 640 KiB in a debug build and 128 KiB in a
-/// release build (x86-64, twelve ways to nest).
+/// The stack a pattern is compiled with. 64 levels took up to 940 KiB in a debug build (x86-64).
 const COMPILE_STACK: usize = 1024 * 1024;
 
+/// The stack that must be left to compile `regexp` where the stack cannot grow. 20 levels took up to 366 KiB in a debug
+/// build and 50 KiB in a release build (x86-64, 24 ways to nest); no pattern nests deeper than it has characters that
+/// open a level.
+fn stack_needed(regexp: &[u8]) -> usize {
+    let (base, level) = if cfg!(debug_assertions) {
+        (96 * 1024, 16 * 1024)
+    } else {
+        (32 * 1024, 4 * 1024)
+    };
+    let levels = regexp.iter().filter(|b| b"([{*+?|".contains(b)).count();
+    base + levels.min(NEST_LIMIT as usize) * level
+}
+
 impl RustRegex {
-    /// How many compiled patterns an engine keeps; one of more than 1 MiB counts as ten. It starts over when it has that
-    /// many: templates have few constant patterns, and patterns made of data must not fill the memory.
+    /// How many compiled patterns an engine keeps; one of more than 1 MiB counts as ten. It starts over when it has
+    /// that many: templates have few constant patterns, and patterns made of data must not fill the memory.
     pub const CACHE_SIZE: usize = 256;
 
     /// An engine with an empty cache.
@@ -137,9 +151,10 @@ impl RustRegex {
         if let Some(compiled) = cached {
             return Ok(compiled);
         }
-        let compiled = Arc::new(crate::value::stack::ensure_stack(COMPILE_STACK, || {
-            compile(regexp)
-        })?);
+        if !stack::has(stack_needed(regexp)) {
+            return Err(stack::StackLimit::REASON.to_owned());
+        }
+        let compiled = Arc::new(stack::ensure_stack(COMPILE_STACK, || compile(regexp))?);
         let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
         if cache.weight + compiled.weight > Self::CACHE_SIZE {
             *cache = Cache::default();
@@ -159,7 +174,13 @@ impl RegexEngine for RustRegex {
     }
 
     fn is_match(&self, regexp: &[u8], subject: &[u8]) -> Result<bool, RegexError> {
-        let compiled = self.compiled(regexp).map_err(RegexError::Invalid)?;
+        let compiled = self.compiled(regexp).map_err(|reason| {
+            if reason == stack::StackLimit::REASON {
+                RegexError::Failed(reason)
+            } else {
+                RegexError::Invalid(reason)
+            }
+        })?;
         if compiled.utf8 && std::str::from_utf8(subject).is_err() {
             return Err(RegexError::Failed(BAD_UTF8.to_owned()));
         }
@@ -250,6 +271,9 @@ pub struct PcreRegex;
 impl RegexEngine for PcreRegex {
     /// `preg_match($regexp, '')` with an error handler that stops at the first warning.
     fn check(&self, regexp: &[u8]) -> Result<(), String> {
+        if !stack::has(crate::pcre::stack_needed(regexp)) {
+            return Err(stack::StackLimit::REASON.to_owned());
+        }
         let mut first: Option<crate::pcre::Diagnostic> = None;
         crate::pcre::with_thread_state(|pcre| {
             pcre.preg_match(regexp, b"", &mut |diagnostic| {
@@ -264,6 +288,9 @@ impl RegexEngine for PcreRegex {
 
     fn is_match(&self, regexp: &[u8], subject: &[u8]) -> Result<bool, RegexError> {
         use crate::pcre::MatchesError;
+        if !stack::has(crate::pcre::stack_needed(regexp)) {
+            return Err(RegexError::Failed(stack::StackLimit::REASON.to_owned()));
+        }
         match crate::pcre::matches(regexp, subject) {
             Ok(result) => Ok(result != 0),
             Err(MatchesError::Invalid(diagnostic)) => Err(RegexError::Invalid(

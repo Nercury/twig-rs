@@ -31,7 +31,7 @@ use crate::pcre::pcre2::{
 
 /// `PCRE_CACHE_SIZE`: number of compiled patterns PHP keeps before evicting the oldest eighth.
 pub const PCRE_CACHE_SIZE: usize = 4096;
-/// `PCRE_JIT_STACK_MIN_SIZE`: initial size of PHP's JIT stack.
+/// `PCRE_JIT_STACK_MIN_SIZE`: initial size of PHP's JIT stack (not of this one's, see [`Pcre::new`]).
 pub const PCRE_JIT_STACK_MIN_SIZE: usize = 32 * 1024;
 /// `PCRE_JIT_STACK_MAX_SIZE`: maximum size of PHP's JIT stack.
 pub const PCRE_JIT_STACK_MAX_SIZE: usize = 192 * 1024;
@@ -373,16 +373,59 @@ impl Default for Pcre {
     }
 }
 
+/// How deep parentheses nest where the stack cannot grow ([`crate::value::stack::GROWS`]).
+const PARENS_NEST_LIMIT_FIXED_STACK: u32 = 100;
+
+/// The stack that must be left to compile `regex` where the stack cannot grow: 1.5 KiB for each parenthesis inside
+/// another, 200 bytes for each of up to 2,000 groups that PCRE2 follows from one to the next (a lookbehind of groups
+/// that call each other took 385 KiB, x86-64), and 230 bytes for each of up to 1,000 copies of a group: `(..){0,1000}`
+/// is compiled to as many groups. (The JIT compiler, which has no such bound, is off there.)
+pub fn stack_needed(regex: &[u8]) -> usize {
+    let groups = regex.iter().filter(|&&b| b == b'(').count();
+    let copies = if groups == 0 {
+        0
+    } else {
+        // as if every group were in all the counted ones: the numbers after a `{`, multiplied
+        let mut copies = groups;
+        for (i, _) in regex.iter().enumerate().filter(|&(_, &b)| b == b'{') {
+            let mut largest = 1;
+            let mut number = 0usize;
+            for &b in &regex[i + 1..] {
+                match b {
+                    b'0'..=b'9' => {
+                        number = number
+                            .saturating_mul(10)
+                            .saturating_add(usize::from(b - b'0'));
+                        largest = largest.max(number);
+                    }
+                    b',' | b' ' | b'\t' => number = 0,
+                    _ => break,
+                }
+            }
+            copies = copies.saturating_mul(largest);
+        }
+        copies
+    };
+    64 * 1024
+        + groups.min(PARENS_NEST_LIMIT_FIXED_STACK as usize) * 1536
+        + groups.min(2000) * 200
+        + copies.min(1000) * 230
+}
+
 impl Pcre {
     /// A fresh state, as after PHP's module startup.
     ///
     /// Port of `PHP_GINIT_FUNCTION(pcre)`, `php_pcre_init_pcre2()` and the ini handlers run at startup
     /// (`OnUpdateBacktrackLimit`, `OnUpdateRecursionLimit`, `OnUpdateJit`). PHP refuses to start when it
-    /// cannot allocate the JIT stack; this port runs without JIT instead.
+    /// cannot allocate the JIT stack; this port runs without JIT instead, and also where the thread's stack cannot
+    /// grow ([`crate::value::stack::GROWS`]): PCRE2's JIT compiler takes up to 2 MiB of it.
     pub fn new() -> Self {
-        let jit_supported = pcre2::Config::get().jit;
+        let jit_supported = pcre2::Config::get().jit && crate::value::stack::GROWS;
         let jit_stack = if jit_supported {
-            JitStack::new(PCRE_JIT_STACK_MIN_SIZE, PCRE_JIT_STACK_MAX_SIZE)
+            // PHP starts with PCRE_JIT_STACK_MIN_SIZE. PCRE2 10.44 extends the stack by 8 KiB whatever a step needs,
+            // and a recursion saves everything a long pattern keeps in one step: `a(?R)?` with 600 times `b*` after it
+            // wrote below the stack. At its full size a step that does not fit is the stack limit error.
+            JitStack::new(PCRE_JIT_STACK_MAX_SIZE, PCRE_JIT_STACK_MAX_SIZE)
         } else {
             None
         };
@@ -401,6 +444,11 @@ impl Pcre {
         };
         pcre.set_backtrack_limit(DEFAULT_BACKTRACK_LIMIT);
         pcre.set_recursion_limit(DEFAULT_RECURSION_LIMIT);
+        if !crate::value::stack::GROWS {
+            // PCRE2's limit (PHP's: 250) can take 384 KiB of stack
+            pcre.cctx
+                .set_parens_nest_limit(PARENS_NEST_LIMIT_FIXED_STACK);
+        }
         let jit = pcre.jit;
         pcre.set_jit(jit);
         pcre

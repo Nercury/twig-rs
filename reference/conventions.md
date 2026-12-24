@@ -13,6 +13,8 @@
   cargo +stable test --workspace --all-features
   cargo +stable test -p twig                                   # the default build: no PCRE2
   cargo +stable test --workspace --no-default-features        # without serde and PCRE2
+  # what targets without stack switching do (src/value/stack.rs), here with a target directory of its own
+  RUSTFLAGS='--cfg twig_no_stack_switching' CARGO_TARGET_DIR=target/no-stack cargo +stable test --workspace --all-features
   RUSTDOCFLAGS=-Dwarnings cargo +stable doc --workspace --no-deps --all-features
   cargo +1.88 check --workspace --all-targets --all-features   # MSRV
   cargo +stable check --manifest-path research/timelib-port/dump/Cargo.toml

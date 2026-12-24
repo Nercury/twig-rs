@@ -303,7 +303,7 @@ impl BlockChain {
                 // a nested chain that can still move may resolve to other blocks on every call (chains nest as deep
                 // as the host nests them)
                 let context = ops::array_union(context, &chain.inner.context);
-                crate::value::stack::ensure_sufficient_stack(|| {
+                crate::value::stack::try_sufficient_stack(|| {
                     chain.resolve_blocks(state, &context)
                 })?;
                 stale = true;
@@ -380,10 +380,11 @@ impl BlockChain {
 
     /// Twig: `BlockChain::entryTemplate()`: the first template, through nested chains.
     fn entry_template(&self) -> Arc<Template> {
-        match &self.inner.templates[0] {
-            Member::Template(template) => Arc::clone(template),
-            Member::Chain(chain) => {
-                crate::value::stack::ensure_sufficient_stack(|| chain.entry_template())
+        let mut chain = self;
+        loop {
+            match &chain.inner.templates[0] {
+                Member::Template(template) => return Arc::clone(template),
+                Member::Chain(nested) => chain = nested,
             }
         }
     }

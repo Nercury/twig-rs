@@ -139,13 +139,44 @@ limits):
   stack with room, because std cannot tell how much of a thread's own stack is left: the first check on a thread's own
   stack moves to a segment (about 25 ns: a thread keeps the segment it used last) and what it calls runs there. The
   `corosensei` crate allocates the segments and switches to them in inline assembly, so no C compiler or assembler
-  runs at build time (`stacker`, which it replaced on 2026-12-21, needs one for `psm`); where it has no stack
-  switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) every level runs on the thread's stack without a bound. The check
-  reads one thread-local, the range of the segment the thread runs on, and there is no other state: until 2026-12-24
-  `src/value`, the engine and PCRE2's wrapper were three crates, and each kept a cache or segments of its own, because
-  reading another crate's thread-local is a call (about 5 ns on Windows).
+  runs at build time (`stacker`, which it replaced on 2026-12-21, needs one for `psm`); on targets it has no
+  stack switching for, see the next item. The check reads one thread-local, the range of the segment the thread runs on,
+  and there is no other state: until 2026-12-24 `src/value`, the engine and PCRE2's wrapper were three crates, and each
+  kept a cache or segments of its own, because reading another crate's thread-local is a call (about 5 ns on Windows).
   The code between two checks takes at most about 12 KiB in debug builds (a level of nested `for` tags in the parser);
-  PCRE2's compiler (up to 384 KiB) asks for 512 KiB.
+  PCRE2's compiler (up to 400 KiB) asks for 512 KiB, its JIT compiler for what the pattern can take.
+- Without stack switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) there is one segment, the 768 KiB a thread is
+  taken to have left at the first check (`with_stack_size()` says how many it has), and recursions end instead of
+  moving on. The check is the same address probe; on wasm, where a program does not see the stack its calls are on,
+  each level counts for 1 KiB on top and a level of a drop for 3. Three functions carry it, each the same as
+  `ensure_sufficient_stack()` where the stack grows: `try_sufficient_stack()` for a recursion that can fail, which
+  does with less than 256 KiB left; `sufficient_stack_or()` for one that cannot: with less than 128 KiB left it
+  returns a fallback and sets a flag; `drop_nested()` for drops, which below 128 KiB leaves the value to be dropped by
+  the next one that has room, at the end of a unit of the VM or of the first check. A new recursion takes the first it
+  can.
+- What a step says on a stack that ends can be wrong, also when it is an answer: a walk gave up, or a loader of the
+  host translated the error, took it for "no such template" in `exists()`, or wrapped it. So every check that ends
+  something raises a thread-local flag (`is_low()`, `gives_up()`, `has()`), and `stack::checked(f)` fails when it was
+  raised in `f`, whatever `f` returned; what that runs in fails, too. Two rules follow. What needs the result asks
+  through `checked()`: the parser, the code generator, every call of a loader, the source policy
+  (`SecurityChecker::decide()`; `is_sandboxed()` answers yes when it is not known). And nothing that may come from
+  such a step is kept. The error is never recognised by its message. The defects of the first two versions were all of
+  this kind: a `ChainLoader` that remembered "no such template", and a path remembered as empty, for which a source
+  policy took a sandboxed template for a trusted one.
+- A drop that waits runs at the end of the drop or of the unit of the VM it was left in, or of the first check
+  (`pending()` before, `drop_pending(before)` after): never in an unrelated drop, where the host or `ArrayObject` can
+  hold a lock that the value's `Drop` takes. While a panic unwinds nothing is dropped late, as a second panic would
+  end the process. After a panic of a late drop the others wait for the end of what surrounds it, at the latest of
+  `with_stack_size()`.
+- `with_stack_size()` also remembers where the thread's stack ends, for values that drop after it or with the thread.
+  Methods and closures the host calls by itself, outside of a render, run on its stack where the stack grows
+  (`call_host()`): it can have more room than a segment.
+- Steps that take more than the red zone ask first: `stack::has(n)` before a pattern is compiled (`stack_needed()` of
+  both engines). PCRE2's JIT compiler is off where the stack cannot grow: it recurses for each copy of a counted
+  group, up to 1.9 MiB (33 bytes for each byte of the compiled pattern, `jit_compile_stack()`). `--cfg
+  twig_no_stack_switching` builds all this for any target; the check list runs the suite with it, and
+  `tests/stack_limit.rs` runs deep cases on 1 MiB of which 240 KiB are used, and small ones at every size of the stack
+  around the limit, either way.
 - Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
   recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator (`expr()`,
   `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
@@ -158,7 +189,8 @@ limits):
   `filter` (`DualIterator::call()`), chained loaders, the drop of chained loaders and of previous errors
   (`twig::Error`), the check of embedded templates for PHP's parse errors; in src/value the comparisons,
   `var_dump`/`var_export`/`print_r`, `http_build_query`, serde, `Debug`, the drop of the last handle of an object,
-  `IteratorAggregate` chains and nested `__toString()` calls (`std_cast()`). Nested arrays are freed recursively while
+  `IteratorAggregate` chains, the methods of objects (`invoke_method()`) and closures and nested `__toString()` calls
+  (`std_cast()`). Nested arrays are freed recursively while
   256 KiB of stack are left and in a loop below (`ArrayData`'s drop, which moves every nested table to its worklist,
   shared or not, and empties a table when its last handle is popped); lineages of templates (`Template`'s drop,
   `Arc::into_inner()` up the resolved parents), nested block chains and chains of `PhpError`s are freed in loops;
@@ -378,11 +410,6 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
      notice list under the `Collect` and `Error` policies;
    - `constant()` strips a leading backslash twice (`misc/constants.rs` and `runtime/constants.rs`), so a name with
      two of them (`\\DATE_ATOM`) is found where PHP finds none.
-4. The build without a C compiler (roadmap phase 6, owner's decisions of 2026-12-21; the stack segments no longer
-   need one, see "Native stack"), in this order:
-   - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
-     where every level runs on the thread's stack today: counters, or an error where a check site can return one
-     (research/pure-rust.md §2.2).
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

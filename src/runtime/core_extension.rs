@@ -8,7 +8,7 @@
 //! gives them: its charset (what templates pass as `$charset`), and whether its sandbox is on (`$isSandboxed`). PHP
 //! warnings and deprecations go to the environment, as when a template calls the helper.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use crate::value::object::CallArgs;
 use crate::value::{Array, PhpError, Value};
@@ -100,11 +100,17 @@ static HELPER_SET: LazyLock<ExtensionSet> = LazyLock::new(|| {
 });
 
 /// The program a helper is called from: the core runtimes ask the calling template for its source (whether it runs
-/// sandboxed), and a helper called by host code has none. An empty template without a name.
-static HOST_PROGRAM: LazyLock<Option<Arc<Program>>> = LazyLock::new(|| {
+/// sandboxed), and a helper called by host code has none. An empty template without a name, compiled on first use.
+fn host_program() -> Result<&'static Arc<Program>> {
+    static PROGRAM: OnceLock<Arc<Program>> = OnceLock::new();
+    if let Some(program) = PROGRAM.get() {
+        return Ok(program);
+    }
     let env = Environment::new(ArrayLoader::new(Vec::<(String, String)>::new()));
-    env.compile_source(&Source::new("", "")).ok()
-});
+    // fails where too little stack is left, so a failure is not kept
+    let program = env.compile_source(&Source::new("", ""))?;
+    Ok(PROGRAM.get_or_init(|| program))
+}
 
 /// Calls the core runtime of `CoreExtension::<method>` with `arguments` (after the injected ones) and the
 /// context `context` (`needs_context`).
@@ -120,11 +126,12 @@ fn call_helper(
         .find(|helper| helper.eq_ignore_ascii_case(method))
         .and_then(|helper| HELPER_SET.get_function(helper.as_bytes()).ok().flatten())
         .filter(|function| function.callable().and_then(CallableRuntime::of).is_some());
-    let (Some(function), Some(program)) = (function, HOST_PROGRAM.as_ref()) else {
+    let Some(function) = function else {
         return Err(Error::php(PhpError::error(format!(
             "Call to undefined method {CORE_EXTENSION}::{method}()"
         ))));
     };
+    let program = host_program()?;
     let callable = TwigCallable::Function(function);
     let mut state = VmState::new(env.clone());
     let list = ArgList {

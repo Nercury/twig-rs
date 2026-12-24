@@ -327,6 +327,12 @@ impl CompileContext {
         unsafe { ffi::pcre2_set_compile_extra_options_8(self.ptr.as_ptr(), extra_options) };
     }
 
+    /// `pcre2_set_parens_nest_limit()`.
+    pub fn set_parens_nest_limit(&mut self, limit: u32) {
+        // SAFETY: valid context pointer.
+        unsafe { ffi::pcre2_set_parens_nest_limit_8(self.ptr.as_ptr(), limit) };
+    }
+
     /// `pcre2_set_character_tables(ctx, NULL)`: use PCRE2's built-in (C locale) tables.
     pub fn use_default_tables(&mut self) {
         // SAFETY: valid context pointer; NULL selects the built-in tables.
@@ -597,7 +603,8 @@ unsafe impl Sync for Code {}
 
 /// Runs `f`, a call of `pcre2_compile()` or `pcre2_jit_compile()`, with 512 KiB of stack: both recurse on the machine
 /// stack, bounded by `PARENS_NEST_LIMIT` (250), and the deepest valid pattern needs between 256 KiB and 384 KiB
-/// (`tests/pcre/threads.rs`).
+/// (`tests/pcre/threads.rs`). Without stack switching it runs on what is left, which the caller has checked
+/// ([`stack_needed`](crate::pcre::stack_needed)).
 fn on_compile_stack<R>(f: impl FnOnce() -> R) -> R {
     crate::value::stack::ensure_stack(512 * 1024, f)
 }

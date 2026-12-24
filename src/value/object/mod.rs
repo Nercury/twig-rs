@@ -408,11 +408,11 @@ impl Drop for ObjectRef {
     }
 }
 
-/// Drops the last handle of an object, with [stack growth](crate::value::stack) (out of line: every drop of a value inlines
-/// the drop of a handle).
+/// Drops the last handle of an object, with [stack growth](crate::value::stack) (out of line: every drop of a value
+/// inlines the drop of a handle).
 #[inline(never)]
 fn free_object(cell: Arc<ObjectCell<dyn Object>>) {
-    crate::value::stack::ensure_sufficient_stack(move || drop(cell));
+    crate::value::stack::drop_nested(cell);
 }
 
 impl ObjectRef {
@@ -478,14 +478,16 @@ impl ObjectRef {
     }
 
     /// Calls a method by lowercase name without visibility checks or `__call` fallback (the
-    /// engine-internal `zend_call_known_instance_method`).
+    /// engine-internal `zend_call_known_instance_method`), inside of a render with
+    /// [stack growth](crate::value::stack): methods of objects that hold others call each other as deep as the host
+    /// nests them. (Called by the host itself, it runs on the stack of the caller.)
     pub fn invoke_method(
         &self,
         lc_method: &str,
         args: CallArgs,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
-        self.cell().obj.call(self, lc_method, args, diag)
+        crate::value::stack::call_host(|| self.cell().obj.call(self, lc_method, args, diag))
     }
 
     /// `$obj->name(...args)` from a foreign scope: case-insensitive lookup in the class's method
@@ -818,7 +820,7 @@ impl ToStringCall {
     /// Counts a call, or throws PHP's stack limit error past [`MAX_TO_STRING_DEPTH`] calls.
     fn enter() -> PhpResult<ToStringCall> {
         let depth = TO_STRING_DEPTH.get();
-        if depth >= MAX_TO_STRING_DEPTH {
+        if depth >= MAX_TO_STRING_DEPTH || crate::value::stack::is_low() {
             return Err(PhpError::error(
                 "Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?",
             ));
@@ -914,23 +916,18 @@ mod tests {
 
     #[test]
     fn deeply_nested_objects_drop_on_a_small_stack() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut value = Value::Null;
-                for i in 0..100_000 {
-                    value = Value::Object(
-                        ObjectBuilder::new("Node")
-                            .property("id", i)
-                            .property("child", value)
-                            .build(),
-                    );
-                }
-                drop(value);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        crate::value::stack::on_small_thread(|| {
+            let mut value = Value::Null;
+            for i in 0..100_000 {
+                value = Value::Object(
+                    ObjectBuilder::new("Node")
+                        .property("id", i)
+                        .property("child", value)
+                        .build(),
+                );
+            }
+            drop(value);
+        });
     }
 
     /// `n` objects of class `Wrap` whose `__toString()` returns the next one, around `leaf`.
@@ -952,36 +949,34 @@ mod tests {
 
     #[test]
     fn to_string_calls_nest_up_to_where_php_stops() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let chain = to_string_chain(MAX_TO_STRING_DEPTH, Value::from("leaf"));
-                assert_eq!(to_string(&chain).unwrap(), "leaf");
-                // the next call is stopped, and every call below it fails its return type
-                let chain = to_string_chain(MAX_TO_STRING_DEPTH + 1, Value::from("leaf"));
-                let error = to_string(&chain).unwrap_err();
-                let mut depth = 0;
-                let mut inner = &error;
-                while let Some(previous) = inner.previous() {
-                    assert_eq!(*inner.class(), ThrowableClass::TypeError);
-                    assert_eq!(
-                        inner.message_lossy(),
-                        "Wrap::__toString(): Return value must be of type string, Wrap returned"
-                    );
-                    depth += 1;
-                    inner = previous;
-                }
-                assert_eq!(depth, MAX_TO_STRING_DEPTH);
+        crate::value::stack::on_small_thread(|| {
+            let chain = to_string_chain(MAX_TO_STRING_DEPTH, Value::from("leaf"));
+            assert_eq!(to_string(&chain).unwrap(), "leaf");
+            // the next call is stopped, and every call below it fails its return type
+            let chain = to_string_chain(MAX_TO_STRING_DEPTH + 1, Value::from("leaf"));
+            let error = to_string(&chain).unwrap_err();
+            let mut depth = 0;
+            let mut inner = &error;
+            while let Some(previous) = inner.previous() {
+                assert_eq!(*inner.class(), ThrowableClass::TypeError);
                 assert_eq!(
                     inner.message_lossy(),
-                    "Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?"
+                    "Wrap::__toString(): Return value must be of type string, Wrap returned"
                 );
-                // the calls were counted down again
-                assert_eq!(to_string(&to_string_chain(3, Value::from("x"))).unwrap(), "x");
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+                depth += 1;
+                inner = previous;
+            }
+            assert_eq!(depth, MAX_TO_STRING_DEPTH);
+            assert_eq!(
+                inner.message_lossy(),
+                "Maximum call stack size of 8339456 bytes (zend.max_allowed_stack_size - zend.reserved_stack_size) reached. Infinite recursion?"
+            );
+            // the calls were counted down again
+            assert_eq!(
+                to_string(&to_string_chain(3, Value::from("x"))).unwrap(),
+                "x"
+            );
+        });
     }
 
     #[test]

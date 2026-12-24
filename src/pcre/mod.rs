@@ -39,12 +39,12 @@
 //!
 //! # Stack use
 //!
-//! `pcre2_match()` keeps its backtracking frames on the heap and the JIT runs on its own stack, but
-//! `pcre2_compile()` and `pcre2_jit_compile()` recurse on the machine stack, bounded by
-//! `PARENS_NEST_LIMIT` (250). The deepest valid pattern needs between 256 KiB and 384 KiB of stack
-//! (measured on Windows x64); `tests/pcre/threads.rs` checks that 512 KiB is enough, and both run
-//! with that much ([`crate::value::stack::ensure_stack`]), so a pattern compiles on any thread; on a target
-//! without stack switching they run on the caller's stack.
+//! `pcre2_match()` keeps its backtracking frames on the heap and the JIT runs on its own stack, but `pcre2_compile()`
+//! and `pcre2_jit_compile()` recurse on the machine stack: by up to 384 KiB for nested parentheses
+//! (`PARENS_NEST_LIMIT`, 250), and in the JIT compiler by up to 2 MiB for the copies of a counted group. Both ask for
+//! that much ([`crate::value::stack::ensure_stack`]), so a pattern compiles on any thread. On a target without stack
+//! switching they run on the caller's stack, without the JIT and with a limit of 100 parentheses, and a pattern is only
+//! compiled when what it can take is left ([`stack_needed`]).
 //!
 //! The vendored C sources are unchanged; `pcre2_printint.c` (not compiled by PHP) is left out.
 //! `vendor/pcre2/LICENCE` holds the PCRE2 (BSD-3-Clause) and sljit (BSD-2-Clause) licences.
@@ -55,7 +55,9 @@ pub mod preg;
 
 use std::cell::RefCell;
 
-pub use preg::{Diagnostic, DiagnosticLevel, MatchesError, Pcre, PregError, SubjectUtf8};
+pub use preg::{
+    Diagnostic, DiagnosticLevel, MatchesError, Pcre, PregError, SubjectUtf8, stack_needed,
+};
 
 thread_local! {
     static THREAD_STATE: RefCell<Pcre> = RefCell::new(Pcre::new());

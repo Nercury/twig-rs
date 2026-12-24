@@ -28,7 +28,8 @@
 //! A `Vec<u8>` serializes as a sequence, so it becomes a list of ints here, whereas `Value::from` makes a string of
 //! it; serialize it with `serialize_bytes` (for instance through `serde_bytes`) to get a PHP string of the bytes.
 //!
-//! Data of any depth converts: each nested value is serialized with [stack growth](crate::value::stack).
+//! Data of any depth converts: each nested value is serialized with [stack growth](crate::value::stack) (an error
+//! where the stack cannot grow any more).
 //!
 //! ```
 //! use serde::Serialize;
@@ -75,7 +76,7 @@ pub fn to_value<T: ?Sized + Serialize>(value: &T) -> Result<Value, Error> {
 /// Serializes a value nested in the one being serialized, with [stack growth](crate::value::stack): Rust data nests as
 /// deep as the host builds it (a `serde_json::Value` read with its recursion limit off, a linked structure).
 fn nested<T: ?Sized + Serialize>(value: &T) -> Result<Value, Error> {
-    crate::value::stack::ensure_sufficient_stack(|| value.serialize(Serializer))
+    crate::value::stack::try_sufficient_stack(|| value.serialize(Serializer))
 }
 
 /// Serializes `value` into a PHP array, such as a template context: `value` must serialize to a map, a struct or a
@@ -111,6 +112,12 @@ impl Error {
         Error::new(format!(
             "a map key must be a string, an integer, a bool, a char or a unit variant, not {what}"
         ))
+    }
+}
+
+impl From<crate::value::stack::StackLimit> for Error {
+    fn from(_: crate::value::stack::StackLimit) -> Self {
+        Error::new(crate::value::stack::StackLimit::MESSAGE.to_owned())
     }
 }
 
@@ -538,7 +545,7 @@ impl ser::Serializer for KeySerializer {
     }
 
     fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<ArrayKey, Error> {
-        crate::value::stack::ensure_sufficient_stack(|| value.serialize(self))
+        crate::value::stack::try_sufficient_stack(|| value.serialize(self))
     }
 
     fn serialize_unit(self) -> Result<ArrayKey, Error> {
@@ -563,7 +570,7 @@ impl ser::Serializer for KeySerializer {
         _name: &'static str,
         value: &T,
     ) -> Result<ArrayKey, Error> {
-        crate::value::stack::ensure_sufficient_stack(|| value.serialize(self))
+        crate::value::stack::try_sufficient_stack(|| value.serialize(self))
     }
 
     fn serialize_newtype_variant<T: ?Sized + Serialize>(

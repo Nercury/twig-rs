@@ -264,6 +264,9 @@ pub struct Program {
 impl fmt::Debug for Program {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // embedded programs nest as deep as templates nest `embed` tags
+        if crate::value::stack::is_critical() {
+            return f.write_str("..");
+        }
         crate::value::stack::ensure_sufficient_stack(|| {
             f.debug_struct("Program")
                 .field("file", &self.file)
@@ -297,7 +300,7 @@ impl Drop for Program {
     fn drop(&mut self) {
         if !self.embedded.is_empty() {
             let embedded = std::mem::take(&mut self.embedded);
-            crate::value::stack::ensure_sufficient_stack(move || drop(embedded));
+            crate::value::stack::drop_nested(embedded);
         }
     }
 }
@@ -406,11 +409,7 @@ impl Program {
     pub fn embedded_template(&self, index: i64) -> Option<&Arc<Program>> {
         let path = self
             .embedded_index
-            .get_or_init(|| {
-                let mut found = HashMap::new();
-                self.index_embedded(&mut Vec::new(), &mut found);
-                found
-            })
+            .get_or_init(|| self.index_embedded())
             .get(&index)?;
         let (&last, path) = path.split_last()?;
         let mut program = self;
@@ -420,20 +419,28 @@ impl Program {
         program.embedded.get(last as usize)
     }
 
-    /// Records the path of every embedded template of the tree below `self` (whose own path is `path`), in the order
-    /// a search would find them: an embedded template, then the ones below it, then the next one; the first
-    /// template found for an index is kept.
-    fn index_embedded(&self, path: &mut Vec<u32>, found: &mut HashMap<i64, Box<[u32]>>) {
-        for (position, program) in self.embedded.iter().enumerate() {
-            path.push(position as u32);
+    /// The path of every embedded template of the tree below this program, in the order a search would find them: an
+    /// embedded template, then the ones below it, then the next one; the first template found for an index is kept.
+    fn index_embedded(&self) -> HashMap<i64, Box<[u32]>> {
+        let mut found = HashMap::new();
+        let mut path: Vec<u32> = Vec::new();
+        // the rest of the templates of each level of `path`, and of the one below it
+        let mut levels = vec![self.embedded.iter()];
+        let mut position = 0;
+        while let Some(level) = levels.last_mut() {
+            let Some(program) = level.next() else {
+                levels.pop();
+                position = path.pop().map_or(0, |last| last + 1);
+                continue;
+            };
+            path.push(position);
             if let Some(index) = program.index {
-                found
-                    .entry(index)
-                    .or_insert_with(|| path.clone().into_boxed_slice());
+                found.entry(index).or_insert_with(|| path.as_slice().into());
             }
-            crate::value::stack::ensure_sufficient_stack(|| program.index_embedded(path, found));
-            path.pop();
+            levels.push(program.embedded.iter());
+            position = 0;
         }
+        found
     }
 
     /// Twig: `isTraitable()`.
@@ -489,7 +496,7 @@ impl Program {
             }
         }
         for program in &self.embedded {
-            crate::value::stack::ensure_sufficient_stack(|| program.write_disassembly(out))?;
+            crate::value::stack::sufficient_stack_or(Ok(()), || program.write_disassembly(out))?;
         }
         Ok(())
     }

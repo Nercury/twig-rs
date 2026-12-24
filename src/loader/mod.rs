@@ -33,6 +33,9 @@ pub trait Loader: Send + Sync {
     fn is_fresh(&self, name: &str, time: i64) -> Result<bool>;
 
     /// Whether the loader can load the template. Twig: `exists(string $name)`.
+    ///
+    /// Where the stack cannot grow ([`stack`](crate::value::stack)), the answer can be a wrong "no" when little of it
+    /// is left. The engine does not rely on it then; a function of the host that asks should not keep the answer.
     fn exists(&self, name: &str) -> bool;
 
     /// The PHP class name of the loader (Twig's `$loader::class`), which [`ChainLoader`] puts in front of the

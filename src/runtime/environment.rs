@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLoc
 use crate::date::DateContext;
 use crate::value::builtins::string::IconvBackend;
 use crate::value::object::ClassRef;
+use crate::value::stack;
 use crate::value::{
     Array, Diagnostic, Level, PhpError, PhpResult, PhpString, ThrowableClass, Value,
 };
@@ -65,8 +66,8 @@ pub enum DiagnosticsPolicy {
     /// Record them; [`Environment::take_notices`] returns them.
     Collect,
     /// Warnings and notices become exceptions (`ErrorException`, which Twig wraps like any other non-Twig exception),
-    /// as PHPUnit's `convertWarningsToExceptions`/`convertNoticesToExceptions` do in Twig's test suite; deprecations are
-    /// recorded.
+    /// as PHPUnit's `convertWarningsToExceptions`/`convertNoticesToExceptions` do in Twig's test suite; deprecations
+    /// are recorded.
     Error,
 }
 
@@ -97,8 +98,8 @@ impl fmt::Display for Notice {
 pub struct EnvironmentOptions {
     /// `debug` (default `false`).
     pub debug: bool,
-    /// `charset` (default `UTF-8`, the only one the default [`iconv_backend`](Self::iconv_backend) knows); upper-cased like
-    /// `setCharset()`, `UTF8` becomes `UTF-8`.
+    /// `charset` (default `UTF-8`, the only one the default [`iconv_backend`](Self::iconv_backend) knows); upper-cased
+    /// like `setCharset()`, `UTF8` becomes `UTF-8`.
     pub charset: String,
     /// `strict_variables` (default `false`).
     pub strict_variables: bool,
@@ -127,7 +128,8 @@ pub struct EnvironmentOptions {
     pub diagnostics: DiagnosticsPolicy,
     /// The charset converter, PHP's `iconv()`: what the `convert_encoding` filter, the escaping strategies under a
     /// charset other than UTF-8 and the other callables that convert from and to `charset` (`reverse`, `shuffle`,
-    /// `random`) call. A `charset` it does not know is refused when a template loads (twig-rs; default [`default_iconv_backend()`]). It stays the environment's for its whole life.
+    /// `random`) call. A `charset` it does not know is refused when a template loads (twig-rs; default
+    /// [`default_iconv_backend()`]). It stays the environment's for its whole life.
     pub iconv_backend: Arc<dyn IconvBackend>,
     /// The regex engine of the `matches` operator (twig-rs; default [`RustRegex`], the syntax of the `regex` crate).
     /// It stays the environment's for its whole life.
@@ -409,6 +411,7 @@ fn strip_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>, code: &Arc<[
     } else {
         let path = TemplatePath {
             name: name.clone(),
+            path: program.source.path().to_owned(),
             compiled_with: Arc::clone(loader),
             instance: OnceLock::new(),
         };
@@ -417,7 +420,7 @@ fn strip_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>, code: &Arc<[
     program.source = source.with_retained_code(Arc::clone(code));
     for embedded in &mut program.embedded {
         // embedded programs nest as deep as templates nest `embed` tags
-        crate::value::stack::ensure_sufficient_stack(|| strip_code(embedded, loader, code));
+        stack::sufficient_stack_or((), || strip_code(embedded, loader, code));
     }
 }
 
@@ -434,6 +437,8 @@ pub(crate) fn has_lazy_path(source: &Source) -> bool {
 struct TemplatePath {
     /// `$this->getTemplateName()`.
     name: String,
+    /// The path the source had when it was compiled.
+    path: String,
     /// The loader the file was compiled with, asked while no instance of the program exists (a program compiled by
     /// [`Environment::compile_source`] and never loaded).
     compiled_with: Arc<dyn Loader>,
@@ -443,15 +448,18 @@ struct TemplatePath {
 }
 
 impl crate::source::PathResolver for TemplatePath {
-    /// Port of `Template::getSourcePath()` (TWIG/src/Template.php): the path of the source the template's loader
-    /// gives for the template name, or `''` when the loader throws ("the path is needed when an error is reported: a
-    /// failing loader must not replace that error").
-    fn resolve(&self) -> String {
+    /// Port of `Template::getSourcePath()` (TWIG/src/Template.php): the path of the source the template's loader gives
+    /// for the template name, or `''` when the loader throws ("the path is needed when an error is reported: a failing
+    /// loader must not replace that error"). A loader that cannot answer on the stack that is left says nothing about
+    /// the path: it is then the one the template was compiled with, for this time. That is enough for a message; a
+    /// decision about the sandbox fails (`SecurityChecker::decide()`).
+    fn resolve(&self) -> std::result::Result<String, &str> {
         let loader = self.instance.get().unwrap_or(&self.compiled_with);
-        loader
-            .get_source_context(&self.name)
-            .map(|source| source.path().to_owned())
-            .unwrap_or_default()
+        match stack::checked(|| loader.get_source_context(&self.name)) {
+            Ok(Ok(source)) => Ok(source.path().to_owned()),
+            Ok(Err(_)) => Ok(String::new()),
+            _ => Err(&self.path),
+        }
     }
 }
 
@@ -940,6 +948,10 @@ impl Environment {
 
     /// Twig: `addFunction()`.
     ///
+    /// A function that needs the environment takes it from its call ([`Call::env`](crate::extension::Call::env)). One
+    /// that holds a clone of the environment it is registered on keeps it alive for good: neither is ever freed. The
+    /// same goes for filters, tests and extensions.
+    ///
     /// # Errors
     ///
     /// As [`add_filter`](Self::add_filter), for functions.
@@ -1234,7 +1246,7 @@ impl Environment {
     pub fn resolve_template(&self, names: &[&str]) -> Result<TemplateWrapper> {
         let loader = self.loader();
         for name in names {
-            if names.len() != 1 && !loader.exists(name) {
+            if names.len() != 1 && !stack::checked(|| loader.exists(name))? {
                 continue;
             }
             return self.load(name);
@@ -1258,7 +1270,8 @@ impl Environment {
         index: Option<i64>,
     ) -> Result<Arc<Template>> {
         let loader = self.loader();
-        let cache_key = loader.get_cache_key(name)?;
+        // what a loader makes of a stack that ends is no answer (`stack::checked()`)
+        let cache_key = stack::checked(|| loader.get_cache_key(name))??;
         let key = self.class_id(self.class_key(cache_key, name)?);
         let reload = self.is_auto_reload();
         if reload {
@@ -1267,7 +1280,7 @@ impl Environment {
         }
         self.load_class(key, name, index, reload, |env| {
             let compiled_at = unix_now();
-            let source = loader.get_source_context(name)?;
+            let source = stack::checked(|| loader.get_source_context(name))??;
             Ok(Compiled {
                 family: env.compile_loaded(&source, &loader)?,
                 compiled_at,
@@ -1396,12 +1409,12 @@ impl Environment {
         };
         if !compiled.by_name
             || (extensions_last_modified() <= compiled.compiled_at
-                && loader.is_fresh(name, compiled.compiled_at)?)
+                && stack::checked(|| loader.is_fresh(name, compiled.compiled_at))??)
         {
             return Ok(());
         }
         let compiled_at = unix_now();
-        let source = loader.get_source_context(name)?;
+        let source = stack::checked(|| loader.get_source_context(name))??;
         if source.code() == compiled.family.source().excerpt_code() {
             if let Some(entry) = write(&self.inner.programs).get_mut(&key)
                 && Arc::ptr_eq(&entry.family, &compiled.family)
@@ -1445,7 +1458,7 @@ impl Environment {
         }
         template.held_templates().iter().all(|held| {
             // lineages of parents are as long as the host makes them
-            crate::value::stack::ensure_sufficient_stack(|| self.is_still_loaded(held, seen))
+            stack::sufficient_stack_or(false, || self.is_still_loaded(held, seen))
         })
     }
 
@@ -1498,7 +1511,10 @@ impl Environment {
             self.try_escaper_runtime()?;
         }
         // traits load templates whose constructors load their traits
-        let traits = crate::value::stack::ensure_sufficient_stack(|| {
+        if stack::is_low() {
+            return Err(Error::runtime(stack::StackLimit::MESSAGE));
+        }
+        let traits = stack::ensure_sufficient_stack(|| {
             self.resolve_traits(&program, &family, key, by_name)
         })?;
         Ok(Arc::new(Template::new(
@@ -1646,7 +1662,10 @@ impl Environment {
     fn compile_module(&self, source: &Source) -> Result<Arc<Program>> {
         // one stack segment for the parser, the node visitors, the code generator and the drop of the syntax tree:
         // each of them would move to it by itself, a few dozen times for a template
-        crate::value::stack::ensure_sufficient_stack(|| {
+        if stack::is_low() {
+            return Err(Error::from(stack::StackLimit).with_source(source.clone()));
+        }
+        stack::ensure_sufficient_stack(|| {
             let mut deprecations = EnvDeprecations(self);
             let parse = read(&self.inner.parse);
             let module = parse.parse_template(source, &mut deprecations)?;
@@ -1738,7 +1757,8 @@ impl Environment {
     ///
     /// The errors of the loader's `is_fresh()` (`Template "%s" is not defined.`), when the extensions are fresh.
     pub fn is_template_fresh(&self, name: &str, time: i64) -> Result<bool> {
-        Ok(extensions_last_modified() <= time && self.loader().is_fresh(name, time)?)
+        Ok(extensions_last_modified() <= time
+            && stack::checked(|| self.loader().is_fresh(name, time))??)
     }
 
     /// Renders template source code that no loader knows. Twig: `$twig->createTemplate($source)->render($context)`

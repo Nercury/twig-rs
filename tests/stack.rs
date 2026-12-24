@@ -18,15 +18,10 @@ use twig::value::object::ObjectBuilder;
 use twig::value::{Array, Value};
 use twig::{Environment, EnvironmentOptions};
 
-/// Runs `f` on a thread of 1 MiB.
-fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new()
-        .stack_size(1 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap()
-}
+#[path = "common/stack.rs"]
+mod small_stack;
+
+use small_stack::on_small_stack;
 
 fn env_with(templates: Vec<(&'static str, String)>, max_depth: usize) -> Environment {
     let env = Environment::with_options(
@@ -255,11 +250,13 @@ fn deep_arrays_dump() {
     // 2,000 levels: about 12 MB of output
     let n = 2000;
     let output = render(format!("{}{{{{ dump(a) }}}}", build("a", n))).unwrap();
-    let mut value = Value::Array(Array::new());
-    for _ in 0..n {
-        value = Value::Array(Array::from_values([value]));
-    }
-    let expected = twig::value::dump::var_dump(&value, &mut twig::value::Ignore).unwrap();
+    let expected = on_small_stack(move || {
+        let mut value = Value::Array(Array::new());
+        for _ in 0..n {
+            value = Value::Array(Array::from_values([value]));
+        }
+        twig::value::dump::var_dump(&value, &mut twig::value::Ignore).unwrap()
+    });
     assert_eq!(output.as_bytes(), expected.as_bytes());
     assert!(output.starts_with("array(1) {\n  [0]=>\n  array(1) {\n    [0]=>\n"));
 }

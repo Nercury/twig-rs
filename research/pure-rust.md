@@ -210,14 +210,17 @@ optional dependency that native builds keep on.
 What was done instead, on 2026-12-21: the `corosensei` row of the table, with one change that removes its open
 point. Only a segment counts as stack with room, so nothing has to ask for the bounds of a thread's own stack, and no
 `unsafe` is added. `research/stack.md` ("Segments without a C compiler") has the design, what ran on Windows, Linux
-and aarch64, and the cost: about 30 ns per render.
+and aarch64, and the cost: about 30 ns per render. The targets it does not cover got the second row of the table on
+2026-12-24: a stack budget with an error, and a count of levels on wasm only (`research/stack.md`, "Where the stack cannot
+grow").
 
 ### 2.3 What else stands before wasm32
 
 With the C step replaced by stand-in tools, all of `twig` (default features and `glibc-iconv`) type-checks for
 `wasm32-unknown-unknown`: PCRE2's C is the only build blocker, and nothing breaks on a 32-bit `usize` at compile
 time. At run time `SystemTime::now()` panics there and is called at three sites (the compile timestamp of every
-template, the default date clock, the random seed). Nothing was run on wasm.
+template, the default date clock, the random seed). Since then (2026-12-24) wasm32-wasip1 ran in Node.js, which has a clock
+(`research/stack.md`), and wasm32-unknown-unknown up to the first of these panics.
 
 ## 3. Parity that could go
 

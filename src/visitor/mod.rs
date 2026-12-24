@@ -189,7 +189,8 @@ impl<'a> NodeTraverser<'a> {
 
 /// Traverses `node` depth first with one pass: `enter`, the children (those the node has after `enter`) in order,
 /// `leave`. Children for which `leave` returns [`VisitResult::Remove`] are removed from their container. Each node
-/// is visited with [stack growth](crate::value::stack), so trees of any depth are traversed.
+/// is visited with [stack growth](crate::value::stack), so trees of any depth are traversed (where the stack cannot
+/// grow, a tree too deep for it is an error).
 ///
 /// Port of `NodeTraverser::traverseForVisitor()` (TWIG/src/NodeTraverser.php).
 ///
@@ -202,7 +203,7 @@ pub fn traverse(
     visit: &mut dyn Visit,
     cx: &mut VisitContext<'_>,
 ) -> Result<VisitResult> {
-    crate::value::stack::ensure_sufficient_stack(|| {
+    crate::value::stack::try_sufficient_stack(|| {
         visit.enter(reborrow(&mut node), cx)?;
         traverse_children(reborrow(&mut node), visit, cx)?;
         visit.leave(node, cx)

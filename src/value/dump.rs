@@ -30,7 +30,7 @@
 //! `memory_limit`.
 //!
 //! Nested values are walked recursively with [stack growth](crate::value::stack) at every level, so any
-//! depth is dumped. `var_dump` checks PHP's C stack before each element (`ZEND_CHECK_STACK_LIMIT`)
+//! depth is dumped (where the stack cannot grow, what fits). `var_dump` checks PHP's C stack before each element (`ZEND_CHECK_STACK_LIMIT`)
 //! and prints `nesting level too deep` in its place when it runs low, which happens on the oracle
 //! for the elements of arrays nested [`MAX_VAR_DUMP_DEPTH`] + 1 deep; `var_dump` does the same here.
 
@@ -216,7 +216,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
     /// Whether the elements of a container dumped at `level` (`2 * depth - 1`) are beyond the deepest
     /// container whose elements are printed.
     fn nesting_too_deep(&self, level: usize) -> bool {
-        level.div_ceil(2) > self.max_depth
+        level.div_ceil(2) > self.max_depth || crate::value::stack::is_low()
     }
 
     fn put(&mut self, s: &[u8]) {
@@ -402,7 +402,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
     fn var_export(&mut self, v: &Value, level: usize) -> PhpResult<()> {
         match v {
             Value::Array(_) | Value::Object(_) => {
-                crate::value::stack::ensure_sufficient_stack(|| self.var_export_in_place(v, level))
+                crate::value::stack::try_sufficient_stack(|| self.var_export_in_place(v, level))
             }
             _ => self.var_export_in_place(v, level),
         }
@@ -540,7 +540,7 @@ impl<'o, 'd> Dumper<'o, 'd> {
     fn print_r(&mut self, v: &Value, indent: usize) -> PhpResult<()> {
         match v {
             Value::Array(_) | Value::Object(_) => {
-                crate::value::stack::ensure_sufficient_stack(|| self.print_r_in_place(v, indent))
+                crate::value::stack::try_sufficient_stack(|| self.print_r_in_place(v, indent))
             }
             _ => self.print_r_in_place(v, indent),
         }
@@ -674,40 +674,37 @@ mod tests {
     /// memory limit (PHP with 128M, which also holds a copy of the output, already fails at 5,000 levels: 75 MB).
     #[test]
     fn quadratic_output_stops_at_the_memory_limit() {
-        let nested = |n: usize| {
-            let mut value = Value::Array(Array::new());
-            for _ in 0..n {
-                value = Value::Array(Array::from_values([value]));
-            }
-            value
-        };
-        assert_eq!(
-            var_dump(&nested(3_000), &mut Vec::new()).unwrap().len(),
-            27_066_013
-        );
-        let error = var_dump(&nested(7_000), &mut Vec::new()).unwrap_err();
-        assert!(
-            error.to_string().starts_with(
-                "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
-            ),
-            "{error}"
-        );
+        crate::value::stack::on_small_thread(|| {
+            let nested = |n: usize| {
+                let mut value = Value::Array(Array::new());
+                for _ in 0..n {
+                    value = Value::Array(Array::from_values([value]));
+                }
+                value
+            };
+            assert_eq!(
+                var_dump(&nested(3_000), &mut Vec::new()).unwrap().len(),
+                27_066_013
+            );
+            let error = var_dump(&nested(7_000), &mut Vec::new()).unwrap_err();
+            assert!(
+                error.to_string().starts_with(
+                    "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
+                ),
+                "{error}"
+            );
+        });
     }
 
     #[test]
     fn deep_values_dump_on_a_small_stack() {
-        let dump = std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut value = Value::Array(Array::new());
-                for _ in 0..2000 {
-                    value = Value::Array(Array::from_values([value]));
-                }
-                (dump(&value), export(&value), pr(&value))
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        let dump = crate::value::stack::on_small_thread(|| {
+            let mut value = Value::Array(Array::new());
+            for _ in 0..2000 {
+                value = Value::Array(Array::from_values([value]));
+            }
+            (dump(&value), export(&value), pr(&value))
+        });
         assert!(dump.0.starts_with("array(1) {\n  [0]=>\n  array(1) {\n"));
         assert!(dump.0.ends_with("}\n"));
         assert!(!dump.0.contains("nesting level too deep"));

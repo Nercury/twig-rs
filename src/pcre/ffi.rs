@@ -167,6 +167,11 @@ unsafe extern "C" {
         ccontext: *mut pcre2_compile_context_8,
         tables: *const u8,
     ) -> c_int;
+    #[link_name = "twig_pcre2_10_44_set_parens_nest_limit"]
+    pub fn pcre2_set_parens_nest_limit_8(
+        ccontext: *mut pcre2_compile_context_8,
+        limit: u32,
+    ) -> c_int;
     #[link_name = "twig_pcre2_10_44_set_compile_extra_options"]
     pub fn pcre2_set_compile_extra_options_8(
         ccontext: *mut pcre2_compile_context_8,

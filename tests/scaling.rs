@@ -18,6 +18,9 @@ use twig::loader::ArrayLoader;
 use twig::value::Array;
 use twig::{Environment, EnvironmentOptions};
 
+#[path = "common/stack.rs"]
+mod small_stack;
+
 /// How long a case may take, even in a debug build on a loaded machine; the costs these tests guard against take
 /// far longer at their sizes.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -25,19 +28,22 @@ const DEADLINE: Duration = Duration::from_secs(30);
 /// Renders `index` of `templates` on a thread of its own: the output, or the error message.
 fn render_within(what: &str, templates: Vec<(&'static str, String)>) -> Result<String, String> {
     let (send, receive) = mpsc::channel();
+    let size = small_stack::size_for(8 << 20);
     std::thread::Builder::new()
-        .stack_size(8 << 20)
+        .stack_size(size)
         .spawn(move || {
-            let env = Environment::with_options(
-                ArrayLoader::new(templates),
-                EnvironmentOptions {
-                    autoescape: DefaultStrategy::Disabled,
-                    debug: true,
-                    ..Default::default()
-                },
-            );
-            env.add_extension(Arc::new(DebugExtension::new())).unwrap();
-            let _ = send.send(env.render("index", Array::new()).map_err(|e| e.to_string()));
+            twig::value::stack::with_stack_size(size - (1 << 16), move || {
+                let env = Environment::with_options(
+                    ArrayLoader::new(templates),
+                    EnvironmentOptions {
+                        autoescape: DefaultStrategy::Disabled,
+                        debug: true,
+                        ..Default::default()
+                    },
+                );
+                env.add_extension(Arc::new(DebugExtension::new())).unwrap();
+                let _ = send.send(env.render("index", Array::new()).map_err(|e| e.to_string()));
+            });
         })
         .unwrap();
     let start = Instant::now();

@@ -35,6 +35,7 @@ use crate::extension::callable::{dummy_filter, dummy_function, dummy_test};
 use crate::extension::{ExtensionSet, TwigFilter, TwigFunction, TwigTest};
 use crate::lexer::{LexerOptions, Token, TokenType};
 use crate::source::Source;
+use crate::value::stack;
 use crate::visitor::NodeTraverser;
 use expression::prefix::{LiteralExpressionParser, token_bytes};
 use expression::{
@@ -245,7 +246,8 @@ pub struct Parser<'a> {
 /// interpolations, the filters of `apply`): the limit bounds the depth of the tree that the node visitors and the
 /// code generator walk. The parser and those passes grow the stack as they need ([`crate::value::stack`]), so the
 /// limit only bounds the memory a template can make them use: at most about 120 MB in debug builds and 30 MB in
-/// optimized builds (12 KiB and 2.7 KiB per level of nested `for` tags, the costliest level).
+/// optimized builds (12 KiB and 2.7 KiB per level of nested `for` tags, the costliest level). Where the stack cannot
+/// grow, templates end at its limit long before this one.
 ///
 /// PHP Twig has no limit of its own, but PHP's parser fails with `ParseError: memory exhausted` on the code it
 /// compiles a template to when that code nests more than 10,000 parser states deep: 9,965 chained `~` operators
@@ -368,7 +370,9 @@ impl<'a> Parser<'a> {
 
         let saved = std::mem::replace(&mut self.state, ParseState::new());
         self.stack.push(saved);
-        let result = self.parse_module(test, drop_needle, embedded_template_parent);
+        let result =
+            stack::checked(|| self.parse_module(test, drop_needle, embedded_template_parent))
+                .unwrap_or_else(|_| Err(self.stack_error()));
         // restore previous stack so previous parse() call can resume working
         if let Some(state) = self.stack.pop() {
             self.state = state;
@@ -508,9 +512,7 @@ impl<'a> Parser<'a> {
     /// suggestions) and `Unexpected "%s" tag (expecting closing tag for the "%s" tag defined near line %s).`.
     pub fn subparse(&mut self, test: Option<&EndTagTest<'_>>, drop_needle: bool) -> Result<Node> {
         self.enter_nesting()?;
-        let result = crate::value::stack::ensure_sufficient_stack(|| {
-            self.subparse_unguarded(test, drop_needle)
-        });
+        let result = stack::ensure_sufficient_stack(|| self.subparse_unguarded(test, drop_needle));
         self.nesting -= 1;
         result
     }
@@ -1011,9 +1013,7 @@ impl<'a> Parser<'a> {
     pub fn parse_expression(&mut self, precedence: i64) -> Result<Expr> {
         self.enter_nesting()?;
         let outer = std::mem::take(&mut self.subtree);
-        let result = crate::value::stack::ensure_sufficient_stack(|| {
-            self.parse_expression_unguarded(precedence)
-        });
+        let result = stack::ensure_sufficient_stack(|| self.parse_expression_unguarded(precedence));
         // the enclosing expression's children so far: this one (`subtree` is its height) and those before it
         self.subtree = self.subtree.max(outer);
         self.nesting -= 1;
@@ -1128,7 +1128,7 @@ impl<'a> Parser<'a> {
     ///
     /// Twig has no such limit (PHP's call stack lives on the heap, and PHP's own parser fails on the code of
     /// templates nested deeper than about 10,000 levels); the parser and the passes after it grow the native stack as
-    /// they need, so the limit bounds the memory a template makes them use.
+    /// they need, so the limit bounds the memory a template makes them use (where the stack cannot grow, its limit comes first).
     pub fn set_max_nesting_level(&mut self, level: usize) {
         self.max_nesting = level;
     }
@@ -1136,6 +1136,9 @@ impl<'a> Parser<'a> {
     fn enter_nesting(&mut self) -> Result<()> {
         if self.nesting >= self.max_nesting {
             return Err(self.nesting_error());
+        }
+        if stack::is_low() {
+            return Err(self.stack_error());
         }
         self.nesting += 1;
         Ok(())
@@ -1161,6 +1164,15 @@ impl<'a> Parser<'a> {
     fn nesting_error(&self) -> Error {
         self.syntax_error(
             format!("Maximum nesting level of {} reached.", self.max_nesting),
+            self.current_token().line(),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn stack_error(&self) -> Error {
+        self.syntax_error(
+            stack::StackLimit::MESSAGE.to_owned(),
             self.current_token().line(),
         )
     }

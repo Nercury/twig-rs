@@ -4,3 +4,5 @@
 
 mod common;
 mod parser;
+#[path = "common/stack.rs"]
+mod small_stack;

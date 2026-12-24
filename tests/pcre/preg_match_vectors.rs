@@ -16,6 +16,7 @@
 use serde_json::Value;
 use twig::internals::pcre::preg::{MatchKey, MatchValue, PregMatch};
 use twig::internals::pcre::{DiagnosticLevel, Pcre, SubjectUtf8};
+use twig::value::stack::GROWS;
 
 const VECTORS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -331,6 +332,14 @@ fn preg_match_oracle_vectors() {
             } else {
                 format!("nojit:{name}")
             };
+            // parentheses nest up to 100 levels where the stack cannot grow, and the steps of a group share a state
+            let deep = |step: &Value| {
+                step.get("p").is_some()
+                    && bytes(&step["p"]).iter().filter(|b| **b == b'(').count() > 100
+            };
+            if !GROWS && group["steps"].as_array().expect("steps").iter().any(deep) {
+                continue;
+            }
             let mut pcre = Pcre::new();
             if !with_jit {
                 pcre.set_jit(false);
@@ -344,7 +353,10 @@ fn preg_match_oracle_vectors() {
                 }
             }
         }
-        assert!(set_cases > 1500, "only {set_cases} cases in {key}");
+        assert!(
+            set_cases > if GROWS { 1500 } else { 1000 },
+            "only {set_cases} cases in {key}"
+        );
         cases += set_cases;
     }
     if !f.list.is_empty() {

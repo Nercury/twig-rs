@@ -121,7 +121,8 @@ pub fn compile(
         apply_temps: Vec::new(),
         concat_chain: false,
     };
-    let program = codegen.module(module);
+    let program = crate::value::stack::checked(|| codegen.module(module))
+        .unwrap_or_else(|limit| Err(limit.into()));
     // Twig reports them while it compiles; nothing reads the sink before the compilation ends
     for deprecation in codegen.deprecations.drain(..) {
         deprecations.report(deprecation);
@@ -819,7 +820,7 @@ impl Codegen {
         let mut embedded = Vec::new();
         for template in module.embedded_templates() {
             // embedded templates nest as deep as templates nest `embed` tags
-            embedded.push(crate::value::stack::ensure_sufficient_stack(|| {
+            embedded.push(crate::value::stack::try_sufficient_stack(|| {
                 self.module(template)
             })?);
         }
@@ -957,7 +958,7 @@ impl Codegen {
     /// minus is `mul_function(-1, value)`, a unary plus `add_function(0, value)`, an array literal adds its
     /// elements in order, each key before its value. The parts PHP folded while compiling are constants.
     fn constant_expression(&mut self, expr: &Expr) -> Result<()> {
-        crate::value::stack::ensure_sufficient_stack(|| self.constant_expression_in_place(expr))
+        crate::value::stack::try_sufficient_stack(|| self.constant_expression_in_place(expr))
     }
 
     fn constant_expression_in_place(&mut self, expr: &Expr) -> Result<()> {
@@ -1018,7 +1019,7 @@ impl Codegen {
 
     pub(super) fn statement(&mut self, node: &Node) -> Result<()> {
         // bodies nest as deep as templates write them
-        crate::value::stack::ensure_sufficient_stack(|| self.statement_in_place(node))
+        crate::value::stack::try_sufficient_stack(|| self.statement_in_place(node))
     }
 
     fn statement_in_place(&mut self, node: &Node) -> Result<()> {
@@ -1439,7 +1440,7 @@ impl Codegen {
 
     /// A node that compiles to a value (an expression, a `CaptureNode`, or a `Nodes` container holding one).
     fn statement_value(&mut self, node: &Node) -> Result<()> {
-        crate::value::stack::ensure_sufficient_stack(|| self.statement_value_in_place(node))
+        crate::value::stack::try_sufficient_stack(|| self.statement_value_in_place(node))
     }
 
     fn statement_value_in_place(&mut self, node: &Node) -> Result<()> {
@@ -1506,7 +1507,7 @@ impl Codegen {
     /// literal's folding.
     pub(super) fn expr(&mut self, expr: &Expr) -> Result<()> {
         // expressions nest as deep as templates write them
-        crate::value::stack::ensure_sufficient_stack(|| self.expr_in_place(expr))
+        crate::value::stack::try_sufficient_stack(|| self.expr_in_place(expr))
     }
 
     fn expr_in_place(&mut self, expr: &Expr) -> Result<()> {
@@ -2513,7 +2514,7 @@ impl Codegen {
     /// put around the original (`CheckToStringNode`, the escaper's escape filter) is skipped: its node is the shared
     /// object.
     fn alias_tree(&mut self, copy: &Expr, original: &Expr) {
-        crate::value::stack::ensure_sufficient_stack(|| self.alias_tree_in_place(copy, original));
+        crate::value::stack::sufficient_stack_or((), || self.alias_tree_in_place(copy, original));
     }
 
     fn alias_tree_in_place(&mut self, copy: &Expr, original: &Expr) {
@@ -3058,7 +3059,7 @@ impl Codegen {
     ) -> Result<()> {
         let (keys, values, php_variadic) = variadic.into_parts();
         let elements: Vec<(&Expr, &Expr)> = keys.iter().zip(values).collect();
-        let result = crate::value::stack::ensure_sufficient_stack(|| {
+        let result = crate::value::stack::try_sufficient_stack(|| {
             // expr_in_place() of an array literal, outside a folded literal: nothing folds it
             self.php_marker = self.marker;
             let saved_own = self.own_fold;
@@ -3222,7 +3223,7 @@ pub(crate) fn const_value(value: &ConstantValue) -> Value {
                 };
                 array.insert(
                     key,
-                    crate::value::stack::ensure_sufficient_stack(|| const_value(value)),
+                    crate::value::stack::sufficient_stack_or(Value::Null, || const_value(value)),
                 );
             }
             Value::Array(array)

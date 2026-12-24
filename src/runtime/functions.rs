@@ -303,7 +303,7 @@ fn source(call: &mut Call<'_>) -> CallResult {
         Value::String(name) => name,
         _ => PhpString::empty(),
     };
-    match loader.get_source_context(&name.to_string_lossy()) {
+    match crate::value::stack::checked(|| loader.get_source_context(&name.to_string_lossy()))? {
         Ok(source) => Ok(Value::String(PhpString::from(source.code()))),
         Err(error) if ignore_missing && error.kind() == crate::ErrorKind::Loader => {
             Ok(Value::String(PhpString::empty()))

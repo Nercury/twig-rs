@@ -32,9 +32,11 @@ impl fmt::Debug for Node {
 
 impl Clone for Node {
     /// A deep clone, each level with [stack growth](crate::value::stack): bodies nest as deep as templates write them.
+    /// Where the stack cannot [grow](crate::value::stack::GROWS), a copy made outside of a compilation lacks what is too
+    /// deep for it, without a sign; so does a comparison.
     fn clone(&self) -> Self {
         Node {
-            kind: crate::value::stack::ensure_sufficient_stack(|| self.kind.clone()),
+            kind: crate::value::stack::sufficient_stack_or(NodeKind::Empty, || self.kind.clone()),
             line: self.line,
             tag: self.tag.clone(),
             documentation: self.documentation.clone(),
@@ -44,7 +46,7 @@ impl Clone for Node {
 
 impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
-        crate::value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
+        crate::value::stack::sufficient_stack_or(false, || self.kind == other.kind)
             && self.line == other.line
             && self.tag == other.tag
             && self.documentation == other.documentation
@@ -68,7 +70,7 @@ impl Drop for Node {
         );
         if !leaf && !crate::value::stack::has_room() {
             let kind = std::mem::replace(&mut self.kind, NodeKind::Empty);
-            crate::value::stack::ensure_sufficient_stack(move || drop(kind));
+            crate::value::stack::drop_nested(kind);
         }
     }
 }

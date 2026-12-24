@@ -195,7 +195,7 @@ impl QueryBuilder<'_> {
             return Ok(());
         }
         // Very deeply structured data could trigger a stack overflow, even without recursion.
-        if self.depth >= MAX_QUERY_DEPTH {
+        if self.depth >= MAX_QUERY_DEPTH || crate::value::stack::is_low() {
             return Err(PhpError::error("Maximum call stack size reached."));
         }
         self.depth += 1;
@@ -364,44 +364,39 @@ mod tests {
 
     #[test]
     fn deep_tables_build_up_to_where_php_does() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                // tables nested `n + 1` deep, with a scalar in the innermost one
-                let nested = |n: usize| {
-                    let mut value =
-                        Value::Array(crate::value::array::Array::from_values([Value::Int(1)]));
-                    for _ in 0..n {
-                        value = Value::Array(crate::value::array::Array::from_values([value]));
-                    }
-                    value
-                };
-                let mut d = Vec::new();
-                let query = build_query(
-                    &nested(MAX_QUERY_DEPTH - 1),
-                    b"",
-                    None,
-                    PHP_QUERY_RFC3986,
-                    &mut d,
-                )
-                .unwrap();
-                // `0%5B0%5D%5B...0%5D=1`: the key prefix of each table extends its parent's
-                assert_eq!(query.len(), 7 * (MAX_QUERY_DEPTH - 1) + 3);
-                assert!(query.as_bytes().starts_with(b"0%5B0%5D%5B0%5D%5B"));
-                assert!(query.as_bytes().ends_with(b"%5B0%5D=1"));
-                let error = build_query(
-                    &nested(MAX_QUERY_DEPTH),
-                    b"",
-                    None,
-                    PHP_QUERY_RFC3986,
-                    &mut d,
-                )
-                .unwrap_err();
-                assert_eq!(error.message(), "Maximum call stack size reached.");
-            })
-            .unwrap()
-            .join()
+        crate::value::stack::on_small_thread(|| {
+            // tables nested `n + 1` deep, with a scalar in the innermost one
+            let nested = |n: usize| {
+                let mut value =
+                    Value::Array(crate::value::array::Array::from_values([Value::Int(1)]));
+                for _ in 0..n {
+                    value = Value::Array(crate::value::array::Array::from_values([value]));
+                }
+                value
+            };
+            let mut d = Vec::new();
+            let query = build_query(
+                &nested(MAX_QUERY_DEPTH - 1),
+                b"",
+                None,
+                PHP_QUERY_RFC3986,
+                &mut d,
+            )
             .unwrap();
+            // `0%5B0%5D%5B...0%5D=1`: the key prefix of each table extends its parent's
+            assert_eq!(query.len(), 7 * (MAX_QUERY_DEPTH - 1) + 3);
+            assert!(query.as_bytes().starts_with(b"0%5B0%5D%5B0%5D%5B"));
+            assert!(query.as_bytes().ends_with(b"%5B0%5D=1"));
+            let error = build_query(
+                &nested(MAX_QUERY_DEPTH),
+                b"",
+                None,
+                PHP_QUERY_RFC3986,
+                &mut d,
+            )
+            .unwrap_err();
+            assert_eq!(error.message(), "Maximum call stack size reached.");
+        });
     }
 
     /// `[1, [1, [...]]]`: every pair repeats the prefix of its table, so the output grows with the square of the
@@ -409,26 +404,29 @@ mod tests {
     /// its buffers, already fails at 4,000 levels: 56 MB of output).
     #[test]
     fn quadratic_output_stops_at_the_memory_limit() {
-        let nested = |n: usize| {
-            let mut value = Value::Array(crate::value::array::Array::new());
-            for _ in 0..n {
-                value = Value::Array(crate::value::array::Array::from_values([
-                    Value::Int(1),
-                    value,
-                ]));
-            }
-            value
-        };
-        let mut d = Vec::new();
-        let query = build_query(&nested(3_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap();
-        assert_eq!(query.len(), 31_501_499);
-        let error = build_query(&nested(7_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap_err();
-        assert!(
-            error.to_string().starts_with(
-                "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
-            ),
-            "{error}"
-        );
+        crate::value::stack::on_small_thread(|| {
+            let nested = |n: usize| {
+                let mut value = Value::Array(crate::value::array::Array::new());
+                for _ in 0..n {
+                    value = Value::Array(crate::value::array::Array::from_values([
+                        Value::Int(1),
+                        value,
+                    ]));
+                }
+                value
+            };
+            let mut d = Vec::new();
+            let query = build_query(&nested(3_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap();
+            assert_eq!(query.len(), 31_501_499);
+            let error =
+                build_query(&nested(7_000), b"", None, PHP_QUERY_RFC1738, &mut d).unwrap_err();
+            assert!(
+                error.to_string().starts_with(
+                    "Error: Allowed memory size of 134217728 bytes exhausted (tried to allocate "
+                ),
+                "{error}"
+            );
+        });
     }
 
     #[test]

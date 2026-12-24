@@ -9,6 +9,7 @@
 use std::sync::{Arc, LazyLock};
 
 use crate::value::param::{DeclaredType, TypeMask, UserArg, verify_user_arg};
+use crate::value::stack;
 use crate::value::{Array, ArrayKey, Diagnostics, KeyContext, PhpString, Value, ops};
 
 use super::sandbox::ensure_security_checked;
@@ -481,7 +482,7 @@ fn resolve_template_array(
         if count != 1 {
             let function = format!("{}::exists", loader.class_name());
             let string = string_param(name, &function, "name", state)?;
-            if !loader.exists(&string.to_string_lossy()) {
+            if !stack::checked(|| loader.exists(&string.to_string_lossy()))? {
                 continue;
             }
         }

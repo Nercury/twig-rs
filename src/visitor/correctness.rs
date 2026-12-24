@@ -349,6 +349,6 @@ fn is_empty_output_node(node: NodeRef<'_>) -> bool {
         }
     }
     node.children().into_iter().all(|(_, child)| {
-        crate::value::stack::ensure_sufficient_stack(|| is_empty_output_node(child))
+        crate::value::stack::sufficient_stack_or(true, || is_empty_output_node(child))
     })
 }

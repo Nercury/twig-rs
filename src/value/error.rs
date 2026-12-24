@@ -294,11 +294,21 @@ impl Clone for PhpError {
     }
 }
 
+impl From<crate::value::stack::StackLimit> for PhpError {
+    fn from(_: crate::value::stack::StackLimit) -> Self {
+        PhpError::error(crate::value::stack::StackLimit::MESSAGE)
+    }
+}
+
 impl Drop for PhpError {
     fn drop(&mut self) {
         let mut previous = self.previous.take();
         while let Some(mut e) = previous {
             previous = e.previous.take();
+        }
+        // it can hold an exception with a payload in turn
+        if let Some(payload) = self.payload.take() {
+            crate::value::stack::drop_nested(payload);
         }
     }
 }
@@ -308,7 +318,11 @@ struct Grown<'a>(&'a PhpError);
 
 impl fmt::Debug for Grown<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        crate::value::stack::ensure_sufficient_stack(|| self.0.fmt(f))
+        if crate::value::stack::is_critical() {
+            return f.write_str("..");
+        }
+        // on one line: pretty printing would nest an indentation adapter per previous exception
+        crate::value::stack::ensure_sufficient_stack(|| write!(f, "{:?}", self.0))
     }
 }
 
@@ -390,17 +404,12 @@ mod tests {
             .join()
             .unwrap();
         // the Debug of a chain grows the stack (less output: a shorter chain)
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut e = PhpError::error("leaf");
-                for i in 0..10_000 {
-                    e = PhpError::error(format!("level {i}")).with_previous(e);
-                }
-                assert!(format!("{e:?}").contains("\"leaf\""));
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        crate::value::stack::on_small_thread(|| {
+            let mut e = PhpError::error("leaf");
+            for i in 0..10_000 {
+                e = PhpError::error(format!("level {i}")).with_previous(e);
+            }
+            assert!(format!("{e:?}").contains("\"leaf\""));
+        });
     }
 }

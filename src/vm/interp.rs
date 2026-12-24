@@ -38,7 +38,8 @@ enum Flow {
 ///
 /// Every nested call of templates goes through here (bodies, parents, blocks, macros, includes, embeds, arrow
 /// functions called by filters and functions, and host callables calling back into the environment), so the unit
-/// runs with [stack growth](crate::value::stack): the depth is bounded by the environment's `max_depth` alone.
+/// runs with [stack growth](crate::value::stack): the depth is bounded by the environment's `max_depth`, and
+/// where the stack cannot grow by what is left of it.
 pub(crate) fn run_unit(
     state: &mut VmState,
     out: &mut Output<'_>,
@@ -46,9 +47,12 @@ pub(crate) fn run_unit(
     program: &Arc<Program>,
     unit: UnitId,
 ) -> Result<Value, Exception> {
-    crate::value::stack::ensure_sufficient_stack(|| {
+    let before = crate::value::stack::pending();
+    let result = crate::value::stack::try_sufficient_stack(|| {
         run_unit_in_place(state, out, frame, program, unit)
-    })
+    });
+    crate::value::stack::drop_pending(before);
+    result
 }
 
 fn run_unit_in_place(

@@ -1099,20 +1099,13 @@ impl Array {
 
     /// Port of `zend_is_identical()` for arrays: same table, or same size and, in order, equal keys
     /// and identical values (`zend_hash_compare(..., ordered = 1)`). Nested arrays of any depth
-    /// compare ([stack growth](crate::value::stack)); the engine's `===` is
+    /// compare, without recursion; the engine's `===` is
     /// [`identical_checked`](crate::value::compare::identical_checked), which stops where PHP does.
     pub fn identical(&self, other: &Array) -> bool {
-        if Array::ptr_eq(self, other) {
-            return true;
-        }
-        if self.len() != other.len() {
-            return false;
-        }
-        crate::value::stack::ensure_sufficient_stack(|| {
-            self.iter()
-                .zip(other.iter())
-                .all(|((k1, v1), (k2, v2))| k1 == k2 && v1.identical(v2))
-        })
+        matches!(
+            crate::value::compare::identical_arrays(self, other, usize::MAX),
+            Ok(true)
+        )
     }
 
     /// A list (`[v0, v1, …]`) from values, keys `0..n`.
@@ -1136,6 +1129,9 @@ impl PartialEq for Array {
 
 impl fmt::Debug for Array {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if crate::value::stack::is_critical() {
+            return f.write_str("..");
+        }
         crate::value::stack::ensure_sufficient_stack(|| f.debug_map().entries(self.iter()).finish())
     }
 }

@@ -52,10 +52,11 @@ pub struct SandboxedFunction {
 impl Clone for Expr {
     /// Twig's `__clone()` (a deep clone). The parser's precedence bookkeeping is not copied, as a PHP clone is a new
     /// key of the parser's weak map. Each level clones with [stack growth](crate::value::stack): trees nest as deep as
-    /// templates write them.
+    /// templates write them. Where the stack cannot [grow](crate::value::stack::GROWS), a copy made outside of a
+    /// compilation lacks what is too deep for it, without a sign; so does a comparison.
     fn clone(&self) -> Self {
         Expr {
-            kind: crate::value::stack::ensure_sufficient_stack(|| self.kind.clone()),
+            kind: crate::value::stack::sufficient_stack_or(ExprKind::Empty, || self.kind.clone()),
             line: self.line,
             with_parentheses: self.with_parentheses,
             always_defined: self.always_defined,
@@ -68,7 +69,7 @@ impl Clone for Expr {
 
 impl PartialEq for Expr {
     fn eq(&self, other: &Self) -> bool {
-        crate::value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
+        crate::value::stack::sufficient_stack_or(false, || self.kind == other.kind)
             && self.line == other.line
             && self.with_parentheses == other.with_parentheses
             && self.always_defined == other.always_defined
@@ -90,7 +91,7 @@ impl Drop for Expr {
     fn drop(&mut self) {
         if !self.kind.is_leaf() && !crate::value::stack::has_room() {
             let kind = std::mem::replace(&mut self.kind, ExprKind::Empty);
-            crate::value::stack::ensure_sufficient_stack(move || drop(kind));
+            crate::value::stack::drop_nested(kind);
         }
     }
 }

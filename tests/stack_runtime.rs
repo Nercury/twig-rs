@@ -16,15 +16,10 @@ use twig::value::object::{ArrayObject, FetchMode, MAX_TO_STRING_DEPTH, ObjectBui
 use twig::value::{Array, PhpError, Value};
 use twig::{Environment, EnvironmentOptions};
 
-/// Runs `f` on a thread of 1 MiB.
-fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new()
-        .stack_size(1 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap()
-}
+#[path = "common/stack.rs"]
+mod small_stack;
+
+use small_stack::on_small_stack;
 
 fn options(max_depth: usize) -> EnvironmentOptions {
     EnvironmentOptions {

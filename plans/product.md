@@ -20,9 +20,8 @@ front page and the modules grouped, Twig's documentation linked as the syntax re
 migration and editor tooling pages, development settings in the quick start, and the `errors`, `dev_reload`,
 `embedded`, `symfony_shims` and `debug_dump` examples with an index, and the web framework examples (`examples-web/`:
 `axum-minimal`, `axum`, `actix-web`; research/frameworks.md). Open: a template check helper or command (R11), a
-playground (R12; no C is in the way any more, but wasm32 still needs a bound
-on recursion, because the stack segments cannot be switched to there, and a clock, because three `SystemTime::now()`
-calls panic there), an MSRV policy sentence, optionally a
+playground (R12; no C is in the way any more, but wasm32-unknown-unknown still needs a clock, because three
+`SystemTime::now()` calls panic there), an MSRV policy sentence, optionally a
 Rocket example.
 
 ## Quality

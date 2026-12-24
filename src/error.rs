@@ -765,6 +765,9 @@ struct Grown<'a, T>(&'a T);
 
 impl<T: fmt::Debug> fmt::Debug for Grown<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if crate::value::stack::is_critical() {
+            return f.write_str("..");
+        }
         crate::value::stack::ensure_sufficient_stack(|| self.0.fmt(f))
     }
 }
@@ -774,8 +777,15 @@ impl Drop for Inner {
     /// previous error, and so on down a chain as long as the host makes it.
     fn drop(&mut self) {
         if let Some(previous) = self.previous.take() {
-            crate::value::stack::ensure_sufficient_stack(|| drop(previous));
+            crate::value::stack::drop_nested(previous);
         }
+    }
+}
+
+impl From<crate::value::stack::StackLimit> for Error {
+    /// A template that nests deeper than the stack of the thread allows does not compile.
+    fn from(_: crate::value::stack::StackLimit) -> Self {
+        Error::syntax(crate::value::stack::StackLimit::MESSAGE)
     }
 }
 

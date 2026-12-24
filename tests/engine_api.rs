@@ -485,7 +485,8 @@ fn template_recursion_is_bounded() {
 
 #[test]
 fn deep_template_recursion_fits_the_native_stack() {
-    // 150 levels of macro, include and block recursion on a 4 MiB thread (debug builds need about 1 MiB)
+    // 150 levels of macro, include and block recursion on a 4 MiB thread (debug builds need about 1 MiB), which has to
+    // say that it has them where the stack cannot grow
     let handle = std::thread::Builder::new()
         .stack_size(4 * 1024 * 1024)
         .spawn(|| {
@@ -504,7 +505,9 @@ fn deep_template_recursion_fits_the_native_stack() {
                 ),
             ]);
             env.set_max_depth(1000);
-            ["macro", "include", "block"].map(|name| env.render(name, Array::new()).unwrap())
+            twig::value::stack::with_stack_size(3 << 20, || {
+                ["macro", "include", "block"].map(|name| env.render(name, Array::new()).unwrap())
+            })
         })
         .unwrap();
     assert_eq!(handle.join().unwrap(), [".", ".", "."]);

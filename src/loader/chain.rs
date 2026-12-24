@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use super::Loader;
+use crate::value::stack;
 use crate::{Error, ErrorKind, Result, Source};
 
 /// Loads templates from other loaders, trying them in order.
@@ -102,10 +103,10 @@ impl ChainLoader {
         // The list is copied so that no lock is held while the loaders run (they may use this chain again).
         for loader in self.get_loaders() {
             // chains nest as deep as the host nests them: each level asks the next with stack growth
-            if !crate::value::stack::ensure_sufficient_stack(|| loader.exists(name)) {
+            if !stack::checked(|| stack::sufficient_stack_or(false, || loader.exists(name)))? {
                 continue;
             }
-            match crate::value::stack::ensure_sufficient_stack(|| call(&*loader)) {
+            match stack::checked(|| stack::try_sufficient_stack(|| call(&*loader)))? {
                 Ok(value) => return Ok(value),
                 Err(error) if error.kind() == ErrorKind::Loader => {
                     exceptions.push(describe(&*loader, &error));
@@ -130,7 +131,7 @@ impl Drop for ChainLoader {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
         let loaders = std::mem::take(&mut state.loaders);
-        crate::value::stack::ensure_sufficient_stack(|| drop(loaders));
+        stack::drop_nested(loaders);
     }
 }
 
@@ -185,9 +186,15 @@ impl Loader for ChainLoader {
             }
             (state.loaders.clone(), state.generation)
         };
-        let exists = loaders
-            .iter()
-            .any(|loader| crate::value::stack::ensure_sufficient_stack(|| loader.exists(name)));
+        let exists = stack::checked(|| {
+            loaders
+                .iter()
+                .any(|loader| stack::sufficient_stack_or(false, || loader.exists(name)))
+        });
+        // a chain too deep for the stack: not known, so it is not remembered, and what asked fails (`checked()`)
+        let Ok(exists) = exists else {
+            return false;
+        };
         let mut state = self.write();
         if state.generation == generation {
             state.has_source_cache.insert(name.to_owned(), exists);

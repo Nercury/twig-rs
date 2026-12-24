@@ -181,10 +181,8 @@ What it costs besides:
 
 - No stack switching on the targets `corosensei` lacks: wasm32, Windows on ARM (which `stacker` covered through
   fibers) and PowerPC, s390x, MIPS and SPARC (for which `psm` has assembly; `corosensei` has 64-bit PowerPC, but only
-  with a nightly compiler). There every level runs where it is, on the thread's stack, and nothing bounds a recursion
-  but the limits of the parser and of `max_depth`, which assume growth. No stack counts as having room there, so
-  nested arrays are freed in a loop. A bound that does not switch stacks (counters, `research/pure-rust.md` §2.2)
-  would be needed for these targets.
+  with a nightly compiler). There every level runs where it is, on the thread's stack, and nothing bounded a recursion
+  until the change described under "Where the stack cannot grow".
 - A host callback runs on what is left of a 1 MiB segment, at least 256 KiB, where it had the rest of the thread's
   stack on a thread with room. The documented guarantee (200 KiB, `ensure_stack()` for more) is unchanged.
 - A thread that has checked keeps 1 MiB of address space, of which the pages it touched stay committed.
@@ -196,6 +194,49 @@ foreign calls per family of operating systems.
 **One check (2026-12-24).** Since the value model, the engine and PCRE2's wrapper are one crate, the caches
 (`KnownStack`) and PCRE2's own segment are gone: a check reads the thread-local that holds the range of the segment the
 thread runs on, which is what the caches copied. PCRE2's compiler asks for 512 KiB like any other step.
+
+**PCRE2's stack (2026-12-25).** 512 KiB were enough for nested parentheses, but the JIT compiler also recurses for each copy
+of a counted group: `(*sr:){0,4500}`, 17 characters, took 1.9 MiB and `(?:a?|b?){4900}` 734 KiB. It now gets 384 KiB and 40
+bytes for each byte of the compiled pattern (33 were the most measured). Always asking for 4 MiB made a small pattern 45
+instead of 3 microseconds to compile. The interpreter's compiler took at most 225 KiB for counted groups and 395 KiB for a
+lookbehind over 2,400 groups that call each other.
+
+## Where the stack cannot grow (2026-12-24)
+
+On the targets `corosensei` lacks, recursions end with an error (`plans/engine.md`, "Native stack"). The owner asked for
+counters. What is counted is bytes of stack, not levels: a level takes between 96 bytes (`===`, release) and 12 KiB (nested
+`for` tags, debug), so one limit in levels would be a hundred times too strict for one recursion or too late for another. The
+address of a local gives the bytes; what a thread has left at the first check cannot be asked, so it is taken to be 768 KiB.
+
+Deepest nesting that works on a thread of 1 MiB (x86-64, `--cfg twig_no_stack_switching`):
+
+| | release | debug |
+|---|---:|---:|
+| nested parentheses / sequences | 300 / 240 | 77 / 97 |
+| chained `~` / filters / attributes | 557 / 278 / 557 | 82 / 125 / 130 |
+| nested `if` / `for` | 199 / 183 | 47 / 40 |
+| nested calls / arrow functions | 220 / 96 | 64 / 33 |
+| macro calling itself / through `map` / `include` of itself | 220 / 66 / 268 | 85 / 23 / 101 |
+| `==` of nested arrays | 1,357 | 236 |
+| `__toString()` chain / `filter` chain over a `Traversable` | 510 / 171 | 138 / 25 |
+
+Templates in the wild nest at most 32 levels. A tree of more than 23 levels rendered by a macro through `map` fails in a
+debug build.
+
+On s390x (`qemu-s390x`, debug build, threads of 1 MiB) `tests/stack_limit.rs`, `tests/stack.rs` and
+`tests/stack_runtime.rs` passed on 2026-12-24, where the last two overflowed the stack before; the changes after the second
+review were only type-checked there. On Linux (x86-64, musl, 2026-12-25) the same tests pass with and without the
+`--cfg`. Windows on ARM was only type-checked.
+
+On wasm32 the address of a local is that of the "shadow stack" in the program's memory; the calls and most locals are
+on a stack of the engine that runs the program, which it cannot see. Counting addresses alone, Node.js 24 stopped the
+program (`Maximum call stack size exceeded`) at 1,000 nested objects in debug builds and 5,000 in release builds. So a
+level counts for 1 KiB more, and one of a drop for 3. `research/stack-probe/wasm/sweep.mjs` finds the smallest stack
+for calls with which a case is never stopped (target wasm32-wasip1, 2026-12-25): of about 200 kinds of nesting, up to
+8,192 levels, the worst takes 617 KiB in a debug build (the drop of host objects that hold others in lists), 293 KiB
+in a release build and 376 KiB with `opt-level = "z"`, of the 984 KiB Node.js has. Release builds nest 202 `for` or
+`if` tags, 79 macro calls through `map` and 262 includes there, debug builds 63, 77, 38 and 160. On
+`wasm32-unknown-unknown` a template cannot be compiled yet: the clock panics (`research/pure-rust.md` §2.3).
 
 ## PHP at the same depths
 

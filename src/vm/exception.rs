@@ -166,6 +166,12 @@ impl From<Error> for Exception {
     }
 }
 
+impl From<crate::value::stack::StackLimit> for Exception {
+    fn from(limit: crate::value::stack::StackLimit) -> Self {
+        PhpError::from(limit).into()
+    }
+}
+
 impl From<PhpError> for Exception {
     /// A PHP throwable; an error made by [`Exception::into_php_error`] gives the original exception back.
     fn from(error: PhpError) -> Self {

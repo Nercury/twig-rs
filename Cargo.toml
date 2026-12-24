@@ -106,6 +106,8 @@ harness = false
 unsafe_code = "deny"
 # A public item must not hand out a type of a private module that a host cannot name.
 unnameable_types = "warn"
+# `--cfg twig_no_stack_switching`: tests of what the targets without stack switching do (src/value/stack.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(twig_no_stack_switching)"] }
 
 [workspace]
 members = ["crates/*"]

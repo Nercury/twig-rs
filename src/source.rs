@@ -27,16 +27,16 @@ struct SourceInner {
 /// What a lazily resolved path asks for the path when the path is first needed: the closure of
 /// [`Source::with_lazy_path`], or a resolver of the engine whose state it reaches with [`Source::path_resolver`].
 pub(crate) trait PathResolver: Any + Send + Sync {
-    /// The path.
-    fn resolve(&self) -> String;
+    /// The path, which the source keeps, or a path for this time when it cannot be known now.
+    fn resolve(&self) -> Result<String, &str>;
 }
 
 /// The resolver of [`Source::with_lazy_path`].
 struct FnResolver<F>(F);
 
 impl<F: Fn() -> String + Send + Sync + 'static> PathResolver for FnResolver<F> {
-    fn resolve(&self) -> String {
-        (self.0)()
+    fn resolve(&self) -> Result<String, &str> {
+        Ok((self.0)())
     }
 }
 
@@ -156,8 +156,10 @@ impl Source {
                 None => {
                     // The resolver runs outside the cell, so a resolver that asks for this path again recurses
                     // (as `getPath()` does in PHP) instead of deadlocking.
-                    let path = resolver.resolve();
-                    resolved.get_or_init(|| path)
+                    match resolver.resolve() {
+                        Ok(path) => resolved.get_or_init(|| path),
+                        Err(path) => path,
+                    }
                 }
             },
         }

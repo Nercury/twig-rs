@@ -9,16 +9,7 @@ use twig::parser::{DEFAULT_MAX_NESTING_LEVEL, Parser};
 
 use super::support::parser_set;
 use super::tags::tag_set;
-
-/// Runs `f` on a thread of 1 MiB.
-fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new()
-        .stack_size(1 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap()
-}
+use crate::small_stack::on_small_stack;
 
 fn parse(set: &ExtensionSet, code: &str, max: Option<usize>) -> Result<(), String> {
     let mut deprecations: Vec<Deprecation> = Vec::new();

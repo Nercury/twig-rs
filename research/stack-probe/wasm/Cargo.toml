@@ -1,0 +1,25 @@
+[package]
+name = "wasm-probe"
+publish = false
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+twig = { path = "../../.." }
+serde = { version = "1", features = ["derive"] }
+[features]
+[workspace]
+[profile.s]
+inherits = "release"
+opt-level = "s"
+[profile.zlto]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+[profile.lto]
+inherits = "release"
+lto = true
+codegen-units = 1
+[profile.o1]
+inherits = "release"
+opt-level = 1
