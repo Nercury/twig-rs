@@ -64,6 +64,36 @@ assert_eq!(
 # Ok::<(), twig::Error>(())
 ```
 
+A function that renders another template, or needs the environment for something else, asks its call for it. It must
+not hold a clone of the environment it is registered on: the two would keep each other alive, and a program that makes
+an environment per request or per test would never free one.
+
+```
+use std::sync::Arc;
+use twig::extension::Call;
+use twig::{ArrayLoader, Environment, TwigFunction, context};
+
+let used = Arc::new(());
+let held = Arc::clone(&used);
+let env = Environment::new(ArrayLoader::new([
+    ("index", "{{ widget('Ada') }}"),
+    ("widget", "<b>{{ name }}</b>"),
+]));
+env.add_function(
+    TwigFunction::typed("widget", move |call: &mut Call<'_>, name: String| {
+        let _ = &held;
+        call.env().render("widget", context! { name => name })
+    })
+    .needs_environment()
+    .is_safe(["html"]),
+)?;
+assert_eq!(env.render("index", context! {})?, "<b>Ada</b>");
+// the function goes with its environment
+drop(env);
+assert_eq!(Arc::strong_count(&used), 1);
+# Ok::<(), twig::Error>(())
+```
+
 [`TwigFilter::from_fn`], [`TwigFunction::from_fn`] and [`TwigTest::from_fn`] give full control: their closure
 receives the [`Call`](crate::extension::Call) and the arguments as PHP values (`&[Value]`, one per parameter of the list
 given to `from_fn`) and converts them itself, with the functions of [`value::convert`] and the call's
