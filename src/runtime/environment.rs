@@ -417,7 +417,7 @@ fn strip_code(program: &mut Arc<Program>, loader: &Arc<dyn Loader>, code: &Arc<[
     program.source = source.with_retained_code(Arc::clone(code));
     for embedded in &mut program.embedded {
         // embedded programs nest as deep as templates nest `embed` tags
-        crate::stack::ensure_sufficient_stack(|| strip_code(embedded, loader, code));
+        crate::value::stack::ensure_sufficient_stack(|| strip_code(embedded, loader, code));
     }
 }
 
@@ -1445,7 +1445,7 @@ impl Environment {
         }
         template.held_templates().iter().all(|held| {
             // lineages of parents are as long as the host makes them
-            crate::stack::ensure_sufficient_stack(|| self.is_still_loaded(held, seen))
+            crate::value::stack::ensure_sufficient_stack(|| self.is_still_loaded(held, seen))
         })
     }
 
@@ -1498,7 +1498,7 @@ impl Environment {
             self.try_escaper_runtime()?;
         }
         // traits load templates whose constructors load their traits
-        let traits = crate::stack::ensure_sufficient_stack(|| {
+        let traits = crate::value::stack::ensure_sufficient_stack(|| {
             self.resolve_traits(&program, &family, key, by_name)
         })?;
         Ok(Arc::new(Template::new(
@@ -1646,7 +1646,7 @@ impl Environment {
     fn compile_module(&self, source: &Source) -> Result<Arc<Program>> {
         // one stack segment for the parser, the node visitors, the code generator and the drop of the syntax tree:
         // each of them would move to it by itself, a few dozen times for a template
-        crate::stack::ensure_sufficient_stack(|| {
+        crate::value::stack::ensure_sufficient_stack(|| {
             let mut deprecations = EnvDeprecations(self);
             let parse = read(&self.inner.parse);
             let module = parse.parse_template(source, &mut deprecations)?;

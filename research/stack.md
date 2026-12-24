@@ -193,6 +193,10 @@ The alternative not taken: the same segments with the operating system asked for
 does. Everything then runs on the thread's own stack while that has room, as before, for about 60 lines of `unsafe`
 foreign calls per family of operating systems.
 
+**One check (2026-12-24).** Since the value model, the engine and PCRE2's wrapper are one crate, the caches
+(`KnownStack`) and PCRE2's own segment are gone: a check reads the thread-local that holds the range of the segment the
+thread runs on, which is what the caches copied. PCRE2's compiler asks for 512 KiB like any other step.
+
 ## PHP at the same depths
 
 Measured with the oracle (PHP 8.5.13, 8 MiB stack, `zend.max_allowed_stack_size` detected), each case in its own

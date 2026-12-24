@@ -1044,7 +1044,7 @@ impl SecurityChecker {
                     while iter.valid(state)? {
                         let element = iter.current(state)?;
                         // an element nests the walk (host objects nest to any depth)
-                        crate::stack::ensure_sufficient_stack(|| {
+                        crate::value::stack::ensure_sufficient_stack(|| {
                             self.do_ensure(state, &element, line, source, seen)
                         })?;
                         iter.next(state)?;
@@ -1081,11 +1081,11 @@ impl SecurityChecker {
             }
             // a nested array or object nests the walk: arrays nest as deep as a template or the host builds them
             match element {
-                Value::Array(nested) => crate::stack::ensure_sufficient_stack(|| {
+                Value::Array(nested) => crate::value::stack::ensure_sufficient_stack(|| {
                     self.ensure_array(state, nested, line, source, seen)
                 })?,
                 Value::Object(_) => {
-                    crate::stack::ensure_sufficient_stack(|| {
+                    crate::value::stack::ensure_sufficient_stack(|| {
                         self.do_ensure(state, element, line, source, seen)
                     })?;
                 }

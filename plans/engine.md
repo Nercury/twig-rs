@@ -140,12 +140,12 @@ limits):
   stack moves to a segment (about 25 ns: a thread keeps the segment it used last) and what it calls runs there. The
   `corosensei` crate allocates the segments and switches to them in inline assembly, so no C compiler or assembler
   runs at build time (`stacker`, which it replaced on 2026-12-21, needs one for `psm`); where it has no stack
-  switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) every level runs on the thread's stack without a bound. The
-  engine checks with `crate::stack::ensure_sufficient_stack`, whose cache (`KnownStack`) is a thread-local beside that
-  of `src/value` (they were two crates, and reading another crate's thread-local is a call, about 5 ns on Windows). A cache stays true while the segment's memory exists; every cache that has checked is forgotten
-  when a segment is freed (a second segment coming back to a thread that keeps one, a bigger one, the thread's end).
+  switching (wasm32, Windows on ARM, PowerPC, s390x, MIPS) every level runs on the thread's stack without a bound. The check
+  reads one thread-local, the range of the segment the thread runs on, and there is no other state: until 2026-12-24
+  `src/value`, the engine and PCRE2's wrapper were three crates, and each kept a cache or segments of its own, because
+  reading another crate's thread-local is a call (about 5 ns on Windows).
   The code between two checks takes at most about 12 KiB in debug builds (a level of nested `for` tags in the parser);
-  PCRE2's compiler (up to 384 KiB) runs on a 1 MiB segment of `src/pcre`'s own.
+  PCRE2's compiler (up to 384 KiB) asks for 512 KiB.
 - Checked at every level: the parser (`subparse()`, `parse_expression()`), the node traverser and the visitors' own
   recursions (safe analysis, `escapeConditional()`, the sandbox's `wrapNode()`, ...), the code generator (`expr()`,
   `statement()`, constant expressions, embedded templates) and the PHP model (`fold()`, `first_line()`,
@@ -382,8 +382,7 @@ The sandbox renders untrusted templates, so time and memory must grow with a tem
    need one, see "Native stack"), in this order:
    - a bound on recursion for the targets without stack switching (Windows on ARM, wasm32, PowerPC, s390x, MIPS),
      where every level runs on the thread's stack today: counters, or an error where a check site can return one
-     (research/pure-rust.md §2.2). `src/pcre`'s own segment for `pcre2_compile()` can go: it depends on
-     `src/value` now, whose `ensure_stack()` does the same.
+     (research/pure-rust.md §2.2).
 
 Not planned: tables for multi-byte and table-based encodings in the mbstring functions (`upper`, `length`, `slice`,
 ...) and further clean-room iconv charsets: no measured use (research/pure-rust.md §3.4). Under a single-byte legacy

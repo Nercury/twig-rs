@@ -110,7 +110,7 @@ bug.
   nanoseconds. The segments come from the `corosensei` crate, a new dependency, which
   switches stacks in inline assembly: no C compiler or assembler is needed for it. Where it has no stack switching
   (wasm32, Windows on ARM, PowerPC, s390x, MIPS) everything runs on the thread's own stack and deep nesting can overflow
-  it. PCRE2 compiles patterns on a segment of its own. Nested arrays are freed in a loop where the stack is not known to
+  it. PCRE2 compiles patterns with 512 KiB to spare. Nested arrays are freed in a loop where the stack is not known to
   have room; nested arrays sharing their tables, lineages of templates, nested block chains, chained loaders and chains
   of previous errors (`twig::Error`, `PhpError`, also cloned) are freed without recursing. `tests/stack.rs` and
   `tests/stack_runtime.rs` run deep cases on 1 MiB threads; `research/stack.md` has the stack each recursion takes per

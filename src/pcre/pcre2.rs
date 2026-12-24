@@ -595,63 +595,11 @@ unsafe impl Send for Code {}
 // SAFETY: see above.
 unsafe impl Sync for Code {}
 
-/// Runs `f`, a call of `pcre2_compile()` or `pcre2_jit_compile()`, on a stack segment of 1 MiB allocated on the heap,
-/// which the thread keeps for the next call: how much of the caller's stack is left cannot be asked, and a switch to
-/// a segment the thread has takes about 25 nanoseconds. The `corosensei` crate switches stacks, on the targets it has
-/// that for (the same condition selects the dependency in `Cargo.toml`).
-#[cfg(all(
-    any(unix, windows),
-    any(
-        target_arch = "x86_64",
-        target_arch = "x86",
-        all(target_arch = "aarch64", not(windows)),
-        all(target_arch = "arm", not(windows), not(target_vendor = "apple")),
-        target_arch = "riscv64",
-        target_arch = "riscv32",
-        target_arch = "loongarch64",
-    ),
-))]
+/// Runs `f`, a call of `pcre2_compile()` or `pcre2_jit_compile()`, with 512 KiB of stack: both recurse on the machine
+/// stack, bounded by `PARENS_NEST_LIMIT` (250), and the deepest valid pattern needs between 256 KiB and 384 KiB
+/// (`tests/pcre/threads.rs`).
 fn on_compile_stack<R>(f: impl FnOnce() -> R) -> R {
-    use corosensei::stack::DefaultStack;
-    use std::cell::Cell;
-
-    /// The size of the segment: both functions recurse on the machine stack, bounded by `PARENS_NEST_LIMIT` (250),
-    /// and the deepest valid pattern needs between 256 KiB and 384 KiB (`tests/pcre/threads.rs`).
-    const COMPILE_SEGMENT: usize = 1024 * 1024;
-
-    thread_local! {
-        static SPARE: Cell<Option<DefaultStack>> = const { Cell::new(None) };
-    }
-    // the thread-local is gone while the thread's other thread-locals are destroyed: a new segment then
-    let mut stack = SPARE
-        .try_with(Cell::take)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| {
-            DefaultStack::new(COMPILE_SEGMENT).unwrap_or_else(|error| {
-                panic!("allocating a stack segment of {COMPILE_SEGMENT} bytes failed: {error}")
-            })
-        });
-    let result = corosensei::on_stack(&mut stack, f);
-    let _ = SPARE.try_with(move |spare| spare.set(Some(stack)));
-    result
-}
-
-/// Without stack switching `f` runs on the caller's stack.
-#[cfg(not(all(
-    any(unix, windows),
-    any(
-        target_arch = "x86_64",
-        target_arch = "x86",
-        all(target_arch = "aarch64", not(windows)),
-        all(target_arch = "arm", not(windows), not(target_vendor = "apple")),
-        target_arch = "riscv64",
-        target_arch = "riscv32",
-        target_arch = "loongarch64",
-    ),
-)))]
-fn on_compile_stack<R>(f: impl FnOnce() -> R) -> R {
-    f()
+    crate::value::stack::ensure_stack(512 * 1024, f)
 }
 
 /// What PCRE2 gets in place of the pointer of an empty slice, which dangles (`b"".as_ptr()` is address 1).
@@ -671,8 +619,7 @@ fn ptr_of(bytes: &[u8]) -> *const u8 {
 }
 
 impl Code {
-    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults), on a
-    /// heap-allocated stack segment of 1 MiB.
+    /// `pcre2_compile()` with the given options and compile context (`None`: library defaults).
     pub fn compile(
         pattern: &[u8],
         options: u32,
@@ -704,8 +651,7 @@ impl Code {
         }
     }
 
-    /// `pcre2_jit_compile()`, on a stack segment of its own (as [`Code::compile`]); returns PCRE2's result
-    /// code (0 on success, negative error).
+    /// `pcre2_jit_compile()`; returns PCRE2's result code (0 on success, negative error).
     pub fn jit_compile(&mut self, options: u32) -> c_int {
         let code = self.ptr.as_ptr();
         // SAFETY: valid code pointer, exclusively borrowed.

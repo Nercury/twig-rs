@@ -87,7 +87,6 @@ pub mod parser;
 mod pcre;
 pub mod runtime;
 pub mod source;
-mod stack;
 #[cfg_attr(not(feature = "_internals"), allow(dead_code, unused_imports))]
 #[warn(missing_docs)]
 mod timelib;

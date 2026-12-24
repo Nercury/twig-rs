@@ -268,7 +268,7 @@ impl From<&ConstantValue> for AttrValue {
                         };
                         (
                             key,
-                            crate::stack::ensure_sufficient_stack(|| AttrValue::from(v)),
+                            crate::value::stack::ensure_sufficient_stack(|| AttrValue::from(v)),
                         )
                     })
                     .collect(),

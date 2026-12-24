@@ -46,7 +46,9 @@ pub(crate) fn run_unit(
     program: &Arc<Program>,
     unit: UnitId,
 ) -> Result<Value, Exception> {
-    crate::stack::ensure_sufficient_stack(|| run_unit_in_place(state, out, frame, program, unit))
+    crate::value::stack::ensure_sufficient_stack(|| {
+        run_unit_in_place(state, out, frame, program, unit)
+    })
 }
 
 fn run_unit_in_place(

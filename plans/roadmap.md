@@ -159,9 +159,7 @@ Plan: [product.md](product.md). Remaining:
   is tables: debug 66 s to 4 s, optimised 40 s to 3 s); one package, whose modules the five sub-crates became.
 
   Order of the rest:
-  1. the counters (research/pure-rust.md §2.2): 83 check sites in 33 files, of which 37 can return an error. With them
-     one stack check for the whole crate: `src/stack.rs` keeps a cache of its own beside `src/value/stack.rs`, and
-     `src/pcre` a segment of its own, only because they were crates;
+  1. the counters (research/pure-rust.md §2.2): 83 check sites in 33 files, of which 37 can return an error;
   2. delete the code nothing reaches (§3.1, about 5,000 lines): take the `allow(dead_code)` off the modules in
      `src/lib.rs`, and the compiler lists it for the private ones;
   3. the PHP artefacts (§3.2) and diagnostic detail (§3.3), each where the vector edits it needs (§3.6) are worth it.

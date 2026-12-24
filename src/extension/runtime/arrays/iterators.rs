@@ -210,7 +210,9 @@ impl Object for DualIterator {
         args: CallArgs,
         diag: &mut dyn Diagnostics,
     ) -> PhpResult<Value> {
-        crate::stack::ensure_sufficient_stack(|| self.call_in_place(this, method, args, diag))
+        crate::value::stack::ensure_sufficient_stack(|| {
+            self.call_in_place(this, method, args, diag)
+        })
     }
 }
 

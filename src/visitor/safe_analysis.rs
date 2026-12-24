@@ -37,7 +37,9 @@ pub const ALL: &[u8] = b"all";
 /// arguments.
 pub fn safe_strategies(expr: &Expr) -> Vec<ConstantValue> {
     // operands and filter inputs are analysed recursively, as deep as they nest
-    with_implied_strategies(crate::stack::ensure_sufficient_stack(|| stored_safe(expr)))
+    with_implied_strategies(crate::value::stack::ensure_sufficient_stack(|| {
+        stored_safe(expr)
+    }))
 }
 
 /// Whether `expr` is safe for the strategy `strategy`: `in_array($type, $safe, true) || in_array('all', $safe, true)`.
@@ -55,7 +57,7 @@ pub fn is_safe_for(strategy: &[u8], expr: &Expr) -> bool {
 ///
 /// Twig: `SafeAnalysisNodeVisitor::leaveNode()` as `EscaperNodeVisitor::isSafeFor()` traverses an expression.
 pub(crate) fn check_analysis(expr: &Expr) -> Result<()> {
-    crate::stack::ensure_sufficient_stack(|| check_children(expr.children()))?;
+    crate::value::stack::ensure_sufficient_stack(|| check_children(expr.children()))?;
     if let ExprKind::Custom(custom) = &expr.kind {
         check_custom(custom.as_ref())?;
     }
@@ -68,11 +70,13 @@ fn check_children(children: Vec<(ChildKey<'_>, NodeRef<'_>)>) -> Result<()> {
             NodeRef::Expr(expr) => check_analysis(expr)?,
             NodeRef::Node(node) => match node.as_expr() {
                 Some(expr) => check_analysis(expr)?,
-                None => crate::stack::ensure_sufficient_stack(|| check_children(node.children()))?,
+                None => crate::value::stack::ensure_sufficient_stack(|| {
+                    check_children(node.children())
+                })?,
             },
-            NodeRef::Arguments(arguments) => {
-                crate::stack::ensure_sufficient_stack(|| check_children(arguments.children()))?
-            }
+            NodeRef::Arguments(arguments) => crate::value::stack::ensure_sufficient_stack(|| {
+                check_children(arguments.children())
+            })?,
         }
     }
     Ok(())

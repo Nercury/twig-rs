@@ -264,7 +264,7 @@ pub struct Program {
 impl fmt::Debug for Program {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // embedded programs nest as deep as templates nest `embed` tags
-        crate::stack::ensure_sufficient_stack(|| {
+        crate::value::stack::ensure_sufficient_stack(|| {
             f.debug_struct("Program")
                 .field("file", &self.file)
                 .field("source", &self.source)
@@ -297,7 +297,7 @@ impl Drop for Program {
     fn drop(&mut self) {
         if !self.embedded.is_empty() {
             let embedded = std::mem::take(&mut self.embedded);
-            crate::stack::ensure_sufficient_stack(move || drop(embedded));
+            crate::value::stack::ensure_sufficient_stack(move || drop(embedded));
         }
     }
 }
@@ -431,7 +431,7 @@ impl Program {
                     .entry(index)
                     .or_insert_with(|| path.clone().into_boxed_slice());
             }
-            crate::stack::ensure_sufficient_stack(|| program.index_embedded(path, found));
+            crate::value::stack::ensure_sufficient_stack(|| program.index_embedded(path, found));
             path.pop();
         }
     }
@@ -489,7 +489,7 @@ impl Program {
             }
         }
         for program in &self.embedded {
-            crate::stack::ensure_sufficient_stack(|| program.write_disassembly(out))?;
+            crate::value::stack::ensure_sufficient_stack(|| program.write_disassembly(out))?;
         }
         Ok(())
     }

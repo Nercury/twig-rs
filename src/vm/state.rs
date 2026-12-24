@@ -215,7 +215,7 @@ impl VmState {
             return Err(self.depth_error());
         }
         self.parent_levels += 1;
-        let result = crate::stack::ensure_sufficient_stack(|| f(self));
+        let result = crate::value::stack::ensure_sufficient_stack(|| f(self));
         self.parent_levels -= 1;
         result
     }

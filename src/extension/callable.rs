@@ -1757,7 +1757,7 @@ fn constant_to_value(value: &ConstantValue) -> Value {
                 };
                 array.insert(
                     key,
-                    crate::stack::ensure_sufficient_stack(|| constant_to_value(item)),
+                    crate::value::stack::ensure_sufficient_stack(|| constant_to_value(item)),
                 );
             }
             Value::Array(array)

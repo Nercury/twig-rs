@@ -55,7 +55,7 @@ impl Clone for Expr {
     /// templates write them.
     fn clone(&self) -> Self {
         Expr {
-            kind: crate::stack::ensure_sufficient_stack(|| self.kind.clone()),
+            kind: crate::value::stack::ensure_sufficient_stack(|| self.kind.clone()),
             line: self.line,
             with_parentheses: self.with_parentheses,
             always_defined: self.always_defined,
@@ -68,7 +68,7 @@ impl Clone for Expr {
 
 impl PartialEq for Expr {
     fn eq(&self, other: &Self) -> bool {
-        crate::stack::ensure_sufficient_stack(|| self.kind == other.kind)
+        crate::value::stack::ensure_sufficient_stack(|| self.kind == other.kind)
             && self.line == other.line
             && self.with_parentheses == other.with_parentheses
             && self.always_defined == other.always_defined
@@ -88,9 +88,9 @@ impl Drop for Expr {
     /// ([stack growth](crate::value::stack)): trees nest as deep as templates write them (the parser builds left-deep
     /// chains of operators, filters and attributes in a loop), and visitors and extensions build trees too.
     fn drop(&mut self) {
-        if !self.kind.is_leaf() && !crate::stack::has_room() {
+        if !self.kind.is_leaf() && !crate::value::stack::has_room() {
             let kind = std::mem::replace(&mut self.kind, ExprKind::Empty);
-            crate::stack::ensure_sufficient_stack(move || drop(kind));
+            crate::value::stack::ensure_sufficient_stack(move || drop(kind));
         }
     }
 }
